@@ -88,6 +88,7 @@ impl Output {
         });
         let (quit, quit_receiver) = pw::channel::channel();
         let (ready, readiness) = mpsc::channel();
+
         let stream_thread = thread::Builder::new()
             .name(THREAD_NAME.into())
             .spawn({
@@ -100,16 +101,19 @@ impl Output {
             })
             .map_err(|_| Error::OutputThread)?;
         let started = readiness.recv().unwrap_or(Err(Error::OutputThread));
+
         if let Err(error) = started {
             stream_thread.join().ok();
             return Err(error);
         }
+
         let output = Self {
             shared: shared.clone(),
             sample_rate,
             quit,
             stream_thread: Some(stream_thread),
         };
+
         thread::Builder::new()
             .name(FEEDER_THREAD_NAME.into())
             .spawn(move || feed(&shared, sample_rate, &mut source))
@@ -153,6 +157,7 @@ impl Shared {
     fn flush(&self, kept_samples: usize) {
         {
             let mut state = self.lock();
+
             state.queue.truncate(kept_samples);
             state.generation += 1;
         }
@@ -178,7 +183,9 @@ impl Clock {
             return self.reported;
         };
         let since = Time::from_duration(now.saturating_duration_since(anchor.at));
+
         let estimate = (anchor.heard + since.to_samples(sample_rate)).clamp(0, self.consumed);
+
         self.reported = self.reported.max(estimate);
         self.reported
     }
@@ -190,6 +197,7 @@ fn feed(shared: &Shared, sample_rate: NonZeroU32, source: &mut impl FnMut(i64, &
     loop {
         let (first, generation) = {
             let mut state = shared.lock();
+
             while !state.stopping && state.queue.len() >= ahead {
                 state = shared
                     .wake
@@ -201,7 +209,9 @@ fn feed(shared: &Shared, sample_rate: NonZeroU32, source: &mut impl FnMut(i64, &
             }
             (state.next_frame(), state.generation)
         };
+
         source(first, &mut block);
+
         let mut state = shared.lock();
         if state.generation == generation {
             state.queue.extend(&block);
@@ -216,6 +226,7 @@ fn run_stream(
     ready: &Ready,
 ) -> Result<(), Error> {
     pw::init();
+
     let main_loop = MainLoopRc::new(None)?;
     let context = pw::context::ContextRc::new(&main_loop, None)?;
     let core = context.connect_rc(None)?;
@@ -236,16 +247,19 @@ fn run_stream(
     let format = format_pod(sample_rate)?;
     let format = Pod::from_bytes(&format)
         .ok_or_else(|| Error::Format("the serialized format is not a pod".into()))?;
+
     stream.connect(
         Direction::Output,
         None,
         StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS,
         &mut [format],
     )?;
+
     let _quit = quit.attach(main_loop.loop_(), {
         let main_loop = main_loop.clone();
         move |()| main_loop.quit()
     });
+
     ready.send(Ok(())).ok();
     main_loop.run();
     Ok(())
@@ -253,12 +267,16 @@ fn run_stream(
 
 fn format_pod(sample_rate: NonZeroU32) -> Result<Vec<u8>, Error> {
     let mut info = AudioInfoRaw::new();
+
     info.set_format(AudioFormat::F32LE);
     info.set_rate(sample_rate.get());
     info.set_channels(CHANNELS as u32);
+
     let mut position = [0; MAX_CHANNELS];
+
     position[..CHANNELS].copy_from_slice(&[SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR]);
     info.set_position(position);
+
     let object = Value::Object(Object {
         type_: SPA_TYPE_OBJECT_Format,
         id: SPA_PARAM_EnumFormat,
@@ -288,13 +306,18 @@ fn process(stream: &Stream, shared: &Shared, sample_rate: NonZeroU32) {
         0 => capacity,
         requested => requested.min(capacity),
     };
+
     {
         let mut state = shared.lock();
+
         let taken = fill(&mut state.queue, &mut bytes[..frames * FRAME_BYTES]);
+
         state.clock.advance(taken, device_delay, Instant::now());
     }
     shared.wake.notify_all();
+
     let chunk = data.chunk_mut();
+
     *chunk.offset_mut() = 0;
     *chunk.stride_mut() = FRAME_BYTES as i32;
     *chunk.size_mut() = (frames * FRAME_BYTES) as u32;
@@ -317,6 +340,7 @@ fn fill(queue: &mut VecDeque<f32>, bytes: &mut [u8]) -> usize {
     let taken = (queue.len() / CHANNELS).min(frames);
     let samples = queue.drain(..taken * CHANNELS).chain(iter::repeat(0.0));
     let (slots, _) = bytes.as_chunks_mut::<SAMPLE_BYTES>();
+
     for (slot, sample) in slots.iter_mut().zip(samples) {
         *slot = sample.to_le_bytes();
     }
@@ -338,6 +362,7 @@ mod tests {
     fn filling_takes_whole_frames_and_pads_with_silence() {
         let mut queue = VecDeque::from([0.1, 0.2, 0.3, 0.4, 0.5]);
         let mut bytes = [0xff; 3 * FRAME_BYTES];
+
         assert_eq!(fill(&mut queue, &mut bytes), 2);
         assert_eq!(decoded(&bytes), [0.1, 0.2, 0.3, 0.4, 0.0, 0.0]);
         assert_eq!(queue, [0.5]);
@@ -360,6 +385,7 @@ mod tests {
             let shared = shared.clone();
             move || {
                 let rate = NonZeroU32::new(1_000).unwrap();
+
                 feed(&shared, rate, &mut |first, block: &mut [f32]| {
                     source(first, block);
                     rendered.send(first).ok();
@@ -404,11 +430,14 @@ mod tests {
         wait_for_queue(&shared, BLOCK_FRAMES - 1);
         {
             let mut state = shared.lock();
+
             state.queue.drain(..100 * CHANNELS);
             state.clock.advance(100, 0, Instant::now());
         }
         shared.flush(10 * CHANNELS);
+
         let queue = wait_for_queue(&shared, 10);
+
         stop(&shared, feeder);
 
         assert_eq!(queue[0], 100.0);
@@ -421,6 +450,7 @@ mod tests {
     fn a_block_rendered_across_a_flush_is_dropped() {
         let shared = shared();
         let mut calls = 0;
+
         let (firsts, feeder) = feed_until(&shared, 2, {
             let shared = shared.clone();
             move |first, block| {
@@ -432,6 +462,7 @@ mod tests {
             }
         });
         let queued = wait_for_queue(&shared, 0)[0];
+
         stop(&shared, feeder);
 
         assert_eq!(firsts, [0, 0]);
@@ -442,8 +473,11 @@ mod tests {
     fn the_clock_waits_for_the_device_to_play_its_first_samples() {
         let start = Instant::now();
         let mut clock = Clock::default();
+
         assert_eq!(clock.position(start, RATE), 0);
+
         clock.advance(1024, 2048, start);
+
         assert_eq!(clock.position(start, RATE), 0);
         assert_eq!(clock.position(start + Duration::from_millis(40), RATE), 0);
         assert_eq!(clock.position(start + Duration::from_millis(50), RATE), 352);
@@ -453,8 +487,10 @@ mod tests {
     fn the_clock_interpolates_between_callbacks_up_to_what_was_consumed() {
         let start = Instant::now();
         let mut clock = Clock::default();
+
         clock.advance(1024, 0, start);
         clock.advance(1024, 512, start + Duration::from_millis(20));
+
         assert_eq!(clock.position(start + Duration::from_millis(20), RATE), 512);
         assert_eq!(
             clock.position(start + Duration::from_millis(30), RATE),
@@ -467,13 +503,17 @@ mod tests {
     fn the_clock_never_runs_backwards() {
         let start = Instant::now();
         let mut clock = Clock::default();
+
         clock.advance(1024, 0, start);
         clock.advance(1024, 0, start + Duration::from_millis(10));
+
         assert_eq!(
             clock.position(start + Duration::from_millis(30), RATE),
             1984
         );
+
         clock.advance(1024, 800, start + Duration::from_millis(30));
+
         assert_eq!(
             clock.position(start + Duration::from_millis(30), RATE),
             1984
@@ -484,8 +524,10 @@ mod tests {
     fn a_starved_clock_stops_where_the_samples_ran_out() {
         let start = Instant::now();
         let mut clock = Clock::default();
+
         clock.advance(100, 0, start);
         clock.advance(0, 0, start + Duration::from_millis(20));
+
         assert_eq!(clock.position(start + Duration::from_secs(1), RATE), 100);
     }
 }

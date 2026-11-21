@@ -13,7 +13,7 @@ use crate::{
     time::{FrameRate, Time, TimeRange},
 };
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AssetId(pub u64);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,6 +46,7 @@ impl Asset {
     pub fn next_audio_stream(&self, clip: &Clip) -> Option<usize> {
         let playing = self.audio_stream_for(clip)?.index;
         let streams: Vec<usize> = self.info.audio().map(|audio| audio.index).collect();
+
         let position = streams.iter().position(|&index| index == playing)?;
         let next = streams[(position + 1) % streams.len()];
         (next != playing).then_some(next)
@@ -87,19 +88,19 @@ impl Default for SequenceSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TrackKind {
     Video,
     Audio,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClipId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MarkerId(pub u64);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct LinkId(pub u64);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -138,30 +139,34 @@ impl NextIds {
 
     fn take_asset(&mut self) -> AssetId {
         let id = self.asset;
+
         self.asset = AssetId(id.0 + 1);
         id
     }
 
     fn take_clip(&mut self) -> ClipId {
         let id = self.clip;
+
         self.clip = ClipId(id.0 + 1);
         id
     }
 
     fn take_marker(&mut self) -> MarkerId {
         let id = self.marker;
+
         self.marker = MarkerId(id.0 + 1);
         id
     }
 
     fn take_link(&mut self) -> LinkId {
         let id = self.link;
+
         self.link = LinkId(id.0 + 1);
         id
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum ClipEdge {
     Start,
     End,
@@ -290,7 +295,7 @@ impl From<InsertError> for EditError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub enum TrackHeight {
     Compact,
     #[default]
@@ -338,6 +343,7 @@ impl Track {
 
     fn check_insert_moving(&self, clip: &Clip, moving: Option<ClipId>) -> Result<(), InsertError> {
         clip.check()?;
+
         let inserted = clip.timeline_range();
         match self
             .clips_overlapping(inserted)
@@ -352,7 +358,9 @@ impl Track {
 
     pub fn insert(&mut self, clip: Clip) -> Result<(), InsertError> {
         self.check_insert(&clip)?;
+
         let index = self.clips.partition_point(|other| other.start < clip.start);
+
         self.clips_mut().insert(index, clip);
         Ok(())
     }
@@ -420,6 +428,7 @@ impl Timeline {
                 },
                 |last| last + 1,
             );
+
         self.tracks.insert(index, Track::new(kind));
         index
     }
@@ -456,6 +465,7 @@ impl Timeline {
                 .ok_or(EditError::UnknownTrack(index))
         };
         let (first_kind, second_kind) = (kind_of(first)?, kind_of(second)?);
+
         if first_kind != second_kind {
             return Err(EditError::MixedTrackKinds {
                 first: first_kind,
@@ -558,6 +568,7 @@ impl Project {
 
     pub fn add_asset(&mut self, path: PathBuf, info: MediaInfo) -> AssetId {
         let id = self.next_ids.take_asset();
+
         Arc::make_mut(&mut self.assets).push(Asset { id, path, info });
         id
     }
@@ -568,6 +579,7 @@ impl Project {
             .iter()
             .position(|asset| asset.id == id)
             .ok_or(EditError::UnknownAsset(id))?;
+
         if self.is_asset_used(id) {
             return Err(EditError::AssetInUse(id));
         }
@@ -581,6 +593,7 @@ impl Project {
         info: MediaInfo,
     ) -> Result<(), EditError> {
         let relinked = Asset { id, path, info };
+
         for track in &self.timeline.tracks {
             for clip in track.clips().iter().filter(|clip| clip.asset == id) {
                 if !relinked.has_stream(track.kind) {
@@ -601,10 +614,12 @@ impl Project {
                 }
             }
         }
+
         let slot = Arc::make_mut(&mut self.assets)
             .iter_mut()
             .find(|asset| asset.id == id)
             .ok_or(EditError::UnknownAsset(id))?;
+
         *slot = relinked;
         Ok(())
     }
@@ -613,6 +628,7 @@ impl Project {
         let (used, unused) = Arc::unwrap_or_clone(std::mem::take(&mut self.assets))
             .into_iter()
             .partition(|asset| self.is_asset_used(asset.id));
+
         self.assets = Arc::new(used);
         unused
     }
@@ -659,7 +675,9 @@ impl Project {
 
     fn whole_clip(&self, asset: AssetId, track: usize, start: Time) -> Result<Clip, EditError> {
         let asset = self.asset(asset).ok_or(EditError::UnknownAsset(asset))?;
+
         self.track_accepting(asset, track)?;
+
         let duration = asset.default_clip_duration().ok_or(EditError::NoDuration)?;
         Ok(Clip {
             id: self.next_ids.clip,
@@ -676,6 +694,7 @@ impl Project {
 
     pub fn clip_for(&self, asset: AssetId, track: usize, start: Time) -> Result<Clip, EditError> {
         let clip = self.whole_clip(asset, track, start)?;
+
         self.timeline.tracks[track].check_insert(&clip)?;
         Ok(clip)
     }
@@ -691,6 +710,7 @@ impl Project {
             id: self.next_ids.take_clip(),
             ..previewed
         };
+
         self.timeline.tracks[track].insert(clip)?;
         Ok(clip)
     }
@@ -699,6 +719,7 @@ impl Project {
         let asset = self
             .asset(clip.asset)
             .ok_or(EditError::UnknownAsset(clip.asset))?;
+
         self.track_accepting(asset, track)?;
         Ok(Clip {
             id: self.next_ids.clip,
@@ -710,6 +731,7 @@ impl Project {
 
     pub fn pasted_clip(&self, clip: &Clip, track: usize, start: Time) -> Result<Clip, EditError> {
         let pasted = self.copied_clip(clip, track, start)?;
+
         self.timeline.tracks[track].check_insert(&pasted)?;
         Ok(pasted)
     }
@@ -725,6 +747,7 @@ impl Project {
             id: self.next_ids.take_clip(),
             ..previewed
         };
+
         self.timeline.tracks[track].insert(pasted)?;
         Ok(pasted)
     }
@@ -747,8 +770,10 @@ impl Project {
             ClipEdge::Start => clip.start,
             ClipEdge::End => clip.timeline_range().end(),
         };
+
         let current = edge_of(&clip);
         let mut reached = edge_of(&self.trimmed_alone(id, edge, to)?);
+
         for (_, partner) in self.partners(id) {
             let allowed = edge_of(&self.trimmed_alone(partner.id, edge, to)?);
             if (allowed - current).flicks().abs() < (reached - current).flicks().abs() {
@@ -769,6 +794,7 @@ impl Project {
                     .max(track.end_before(clip.start))
                     .max(Time::ZERO);
                 let latest = (range.end() - shortest).max(clip.start);
+
                 let start = to.clamp(earliest, latest);
                 Ok(Clip {
                     start,
@@ -792,6 +818,7 @@ impl Project {
                     .start_after(clip.start)
                     .map_or(media_end, |next| next.min(media_end))
                     .max(range.end());
+
                 let end = to.clamp(earliest, latest);
                 Ok(Clip {
                     source: TimeRange::new(clip.source.start, end - clip.start),
@@ -810,9 +837,11 @@ impl Project {
         let partners = self.partners(id);
         self.atomically(|project| {
             let (track, _) = project.located_clip(id)?;
+
             project.replace_clip(trimmed, track)?;
             for (track, partner) in partners {
                 let trimmed = project.trimmed_alone(partner.id, edge, reached)?;
+
                 project.replace_clip(trimmed, track)?;
             }
             Ok(trimmed)
@@ -834,9 +863,11 @@ impl Project {
         tail_link: Option<LinkId>,
     ) -> Result<(Clip, Clip), EditError> {
         let (track, clip) = self.located_clip(id)?;
+
         if !clip.is_cut_by(at) {
             return Err(EditError::OutsideClip { clip: id, time: at });
         }
+
         let head_duration = at - clip.start;
         let head = Clip {
             source: TimeRange::new(clip.source.start, head_duration),
@@ -853,6 +884,7 @@ impl Project {
             ..clip
         };
         let track = &mut self.timeline.tracks[track];
+
         track.remove(id);
         track.insert(head)?;
         track.insert(tail)?;
@@ -878,6 +910,7 @@ impl Project {
     fn replace_clip(&mut self, clip: Clip, track: usize) -> Result<Clip, EditError> {
         let (from, _) = self.located_clip(clip.id)?;
         let removed = self.timeline.tracks[from].remove(clip.id);
+
         if let Err(refused) = self.timeline.tracks[track].insert(clip) {
             if let Some(removed) = removed {
                 self.timeline.tracks[from].insert(removed)?;
@@ -912,10 +945,13 @@ mod tests {
     #[test]
     fn clips_stay_sorted_by_start() {
         let mut track = Track::new(TrackKind::Video);
+
         track.insert(clip(5, 2)).unwrap();
         track.insert(clip(0, 2)).unwrap();
         track.insert(clip(2, 3)).unwrap();
+
         let starts: Vec<_> = track.clips().iter().map(|clip| clip.start).collect();
+
         assert_eq!(starts, [0, 2, 5].map(Time::from_seconds).to_vec());
         assert_eq!(track.end(), Time::from_seconds(7));
     }
@@ -923,8 +959,11 @@ mod tests {
     #[test]
     fn overlapping_insert_is_refused() {
         let mut track = Track::new(TrackKind::Video);
+
         track.insert(clip(0, 4)).unwrap();
+
         let error = track.insert(clip(3, 2)).unwrap_err();
+
         assert!(matches!(
             error,
             InsertError::Overlapping(overlap) if overlap.existing.start == Time::ZERO
@@ -1022,6 +1061,7 @@ mod tests {
     #[test]
     fn overlapping_clips_are_those_sharing_time_with_the_range() {
         let mut track = Track::new(TrackKind::Video);
+
         for (start, duration) in [(0, 2), (2, 1), (5, 3), (10, 1)] {
             track.insert(clip(start, duration)).unwrap();
         }
@@ -1044,8 +1084,10 @@ mod tests {
     #[test]
     fn clip_at_finds_the_covering_clip() {
         let mut track = Track::new(TrackKind::Audio);
+
         track.insert(clip(0, 2)).unwrap();
         track.insert(clip(4, 2)).unwrap();
+
         assert_eq!(
             track.clip_at(Time::from_seconds(1)).map(|c| c.start),
             Some(Time::ZERO)
@@ -1061,6 +1103,7 @@ mod tests {
     #[test]
     fn source_time_is_offset_by_the_clip_start() {
         let clip = clip(4, 2);
+
         assert_eq!(
             clip.source_time_at(Time::from_seconds(5)),
             Some(Time::from_seconds(11))
@@ -1071,8 +1114,10 @@ mod tests {
     #[test]
     fn asset_ids_are_unique() {
         let mut project = Project::new("test");
+
         let a = project.add_asset("a.mkv".into(), MediaInfo::default());
         let b = project.add_asset("b.mkv".into(), MediaInfo::default());
+
         assert_ne!(a, b);
         assert_eq!(
             project.asset(b).map(|asset| asset.path.clone()),
@@ -1110,8 +1155,10 @@ mod tests {
     #[test]
     fn placed_clip_covers_the_whole_asset() {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("a.mkv".into(), video_info(3));
         let clip = project.place_clip(asset, 0, Time::from_seconds(2)).unwrap();
+
         assert_eq!(
             clip.source,
             TimeRange::new(Time::ZERO, Time::from_seconds(3))
@@ -1124,8 +1171,10 @@ mod tests {
     #[test]
     fn placement_needs_a_matching_stream() {
         let mut project = Project::new("test");
+
         let video = project.add_asset("a.mkv".into(), video_info(3));
         let audio = project.add_asset("b.opus".into(), audio_info(3));
+
         assert_eq!(
             project.place_clip(video, 1, Time::ZERO),
             Err(EditError::MissingStream(TrackKind::Audio))
@@ -1140,6 +1189,7 @@ mod tests {
     #[test]
     fn placement_refuses_unknown_targets_and_durations() {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("a.mkv".into(), video_info(3));
         let untimed = project.add_asset(
             "b.opus".into(),
@@ -1148,6 +1198,7 @@ mod tests {
                 ..audio_info(0)
             },
         );
+
         assert_eq!(
             project.place_clip(AssetId(9), 0, Time::ZERO),
             Err(EditError::UnknownAsset(AssetId(9)))
@@ -1165,6 +1216,7 @@ mod tests {
     #[test]
     fn a_still_gets_a_default_length_that_can_be_stretched() {
         let mut project = Project::new("test");
+
         let still = project.add_asset(
             "poster.png".into(),
             MediaInfo {
@@ -1183,6 +1235,7 @@ mod tests {
         project
             .place_clip(after, 0, Time::from_seconds(60))
             .unwrap();
+
         let stretched = project
             .trim_clip(placed.id, ClipEdge::End, Time::from_seconds(40))
             .unwrap();
@@ -1199,9 +1252,13 @@ mod tests {
     #[test]
     fn placement_keeps_clips_apart() {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("a.mkv".into(), video_info(3));
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
+
         let before = project.timeline.clone();
+
         assert!(matches!(
             project.clip_for(asset, 0, Time::from_seconds(2)),
             Err(EditError::Overlapping(_))
@@ -1217,10 +1274,12 @@ mod tests {
     #[test]
     fn placement_clamps_to_the_timeline_start() {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("a.mkv".into(), video_info(1));
         let clip = project
             .place_clip(asset, 0, Time::from_seconds(-2))
             .unwrap();
+
         assert_eq!(clip.start, Time::ZERO);
     }
 
@@ -1243,14 +1302,17 @@ mod tests {
             asset: AssetId(3),
             ..clip(0, 8)
         };
+
         timeline.tracks[0].insert(lower).unwrap();
         timeline.tracks[1].insert(upper).unwrap();
         timeline.tracks[2].insert(audio).unwrap();
+
         let top = |seconds| {
             timeline
                 .top_video_clip_at(Time::from_seconds(seconds))
                 .map(|clip| clip.asset)
         };
+
         assert_eq!(top(1), Some(AssetId(1)));
         assert_eq!(top(2), Some(AssetId(2)));
         assert_eq!(top(3), Some(AssetId(1)));
@@ -1270,19 +1332,23 @@ mod tests {
             .to_vec(),
         };
         let clips = [(0, 1, 0, 6), (1, 2, 2, 2), (2, 3, 0, 8), (3, 4, 1, 4)];
+
         for (track, asset, start, duration) in clips {
             let clip = Clip {
                 asset: AssetId(asset),
                 ..clip(start, duration)
             };
+
             timeline.tracks[track].insert(clip).unwrap();
         }
+
         let stack = |seconds| {
             timeline
                 .video_clips_at(Time::from_seconds(seconds))
                 .map(|clip| clip.asset)
                 .collect::<Vec<_>>()
         };
+
         assert_eq!(stack(0), [AssetId(1)]);
         assert_eq!(stack(1), [AssetId(1), AssetId(4)]);
         assert_eq!(stack(2), [AssetId(1), AssetId(2), AssetId(4)]);
@@ -1298,6 +1364,7 @@ mod tests {
 
     fn two_clip_project() -> (Project, AssetId, ClipId, ClipId) {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("a.mkv".into(), video_info(10));
         let first = project.place_clip(asset, 0, Time::ZERO).unwrap().id;
         let second = project
@@ -1310,6 +1377,7 @@ mod tests {
     #[test]
     fn placed_clips_get_distinct_ids() {
         let (project, _, first, second) = two_clip_project();
+
         assert_ne!(first, second);
         assert_eq!(
             project
@@ -1325,13 +1393,16 @@ mod tests {
         let (mut project, asset, _, second) = two_clip_project();
 
         project.delete_clip(second).unwrap();
+
         let placed = project
             .place_clip(asset, 0, Time::from_seconds(20))
             .unwrap();
         let (_, tail) = project
             .split_clip(placed.id, Time::from_seconds(25))
             .unwrap();
+
         project.ripple_delete_clip(tail.id).unwrap();
+
         let (_, retail) = project
             .split_clip(placed.id, Time::from_seconds(22))
             .unwrap();
@@ -1361,38 +1432,49 @@ mod tests {
     #[test]
     fn moving_keeps_the_source_and_refuses_overlaps() {
         let (mut project, _, first, second) = two_clip_project();
+
         let moved = project.move_clip(first, 0, Time::from_seconds(5)).unwrap();
+
         assert_eq!(moved.start, Time::from_seconds(5));
         assert_eq!(
             moved.source,
             TimeRange::new(Time::ZERO, Time::from_seconds(10))
         );
+
         let before = project.timeline.clone();
+
         assert!(matches!(
             project.move_clip(first, 0, Time::from_seconds(15)),
             Err(EditError::Overlapping(_))
         ));
         assert_eq!(project.timeline, before);
+
         project.move_clip(second, 0, Time::ZERO).unwrap_err();
         project.move_clip(first, 0, Time::from_seconds(30)).unwrap();
         project.move_clip(second, 0, Time::ZERO).unwrap();
+
         let order: Vec<_> = project.timeline.tracks[0]
             .clips()
             .iter()
             .map(|clip| clip.id)
             .collect();
+
         assert_eq!(order, [second, first]);
     }
 
     #[test]
     fn moving_across_tracks_needs_a_matching_stream() {
         let (mut project, _, first, _) = two_clip_project();
+
         project.timeline.tracks.push(Track::new(TrackKind::Video));
+
         assert_eq!(
             project.move_clip(first, 1, Time::ZERO),
             Err(EditError::MissingStream(TrackKind::Audio))
         );
+
         let moved = project.move_clip(first, 2, Time::from_seconds(-3)).unwrap();
+
         assert_eq!(moved.start, Time::ZERO);
         assert_eq!(project.find_clip(first).map(|(track, _)| track), Some(2));
         assert_eq!(project.timeline.tracks[0].clips().len(), 1);
@@ -1405,18 +1487,22 @@ mod tests {
     #[test]
     fn trimming_the_start_moves_the_source_in_step() {
         let (mut project, _, _, second) = two_clip_project();
+
         let trimmed = project
             .trim_clip(second, ClipEdge::Start, Time::from_seconds(23))
             .unwrap();
+
         assert_eq!(trimmed.start, Time::from_seconds(23));
         assert_eq!(
             trimmed.source,
             TimeRange::new(Time::from_seconds(3), Time::from_seconds(7))
         );
         assert_eq!(trimmed.timeline_range().end(), Time::from_seconds(30));
+
         let extended = project
             .trim_clip(second, ClipEdge::Start, Time::from_seconds(5))
             .unwrap();
+
         assert_eq!(extended.start, Time::from_seconds(20));
         assert_eq!(extended.source.start, Time::ZERO);
     }
@@ -1424,6 +1510,7 @@ mod tests {
     #[test]
     fn trimming_stops_at_the_neighbours() {
         let (mut project, _, first, second) = two_clip_project();
+
         project
             .trim_clip(first, ClipEdge::End, Time::from_seconds(5))
             .unwrap();
@@ -1431,21 +1518,28 @@ mod tests {
             .trim_clip(second, ClipEdge::Start, Time::from_seconds(25))
             .unwrap();
         project.move_clip(second, 0, Time::from_seconds(8)).unwrap();
+
         let first_end = project
             .trim_clip(first, ClipEdge::End, Time::from_seconds(40))
             .unwrap();
+
         assert_eq!(first_end.timeline_range().end(), Time::from_seconds(8));
+
         let second_start = project
             .trim_clip(second, ClipEdge::Start, Time::ZERO)
             .unwrap();
+
         assert_eq!(second_start.start, Time::from_seconds(8));
         assert_eq!(second_start.source.start, Time::from_seconds(5));
+
         project
             .trim_clip(first, ClipEdge::End, Time::from_seconds(5))
             .unwrap();
+
         let second_start = project
             .trim_clip(second, ClipEdge::Start, Time::ZERO)
             .unwrap();
+
         assert_eq!(second_start.start, Time::from_seconds(5));
         assert_eq!(second_start.source.start, Time::from_seconds(2));
     }
@@ -1454,17 +1548,23 @@ mod tests {
     fn trimming_keeps_at_least_one_frame_within_the_media() {
         let (mut project, _, first, _) = two_clip_project();
         let frame = project.settings.frame_rate.frame_duration();
+
         let shortest = project
             .trim_clip(first, ClipEdge::End, Time::from_seconds(-4))
             .unwrap();
+
         assert_eq!(shortest.source.duration, frame);
+
         let longest = project
             .trim_clip(first, ClipEdge::End, Time::from_seconds(19))
             .unwrap();
+
         assert_eq!(longest.timeline_range().end(), Time::from_seconds(10));
+
         let latest = project
             .trim_clip(first, ClipEdge::Start, Time::from_seconds(19))
             .unwrap();
+
         assert_eq!(latest.start, Time::from_seconds(10) - frame);
         assert_eq!(latest.source.duration, frame);
     }
@@ -1472,7 +1572,9 @@ mod tests {
     #[test]
     fn splitting_leaves_two_clips_that_play_the_same_frames() {
         let (mut project, _, first, _) = two_clip_project();
+
         let (head, tail) = project.split_clip(first, Time::from_seconds(4)).unwrap();
+
         assert_eq!(head.id, first);
         assert_ne!(tail.id, first);
         assert_eq!(
@@ -1484,13 +1586,16 @@ mod tests {
             tail.source,
             TimeRange::new(Time::from_seconds(4), Time::from_seconds(6))
         );
+
         let track = &project.timeline.tracks[0];
+
         assert_eq!(track.clips().len(), 3);
         for seconds in [1, 3, 4, 9] {
             let time = Time::from_seconds(seconds);
             let source = track
                 .clip_at(time)
                 .and_then(|clip| clip.source_time_at(time));
+
             assert_eq!(source, Some(time));
         }
     }
@@ -1499,13 +1604,16 @@ mod tests {
     fn splitting_needs_a_time_strictly_inside_the_clip() {
         let (mut project, _, first, _) = two_clip_project();
         let before = project.timeline.clone();
+
         for seconds in [0, 10, 15] {
             let time = Time::from_seconds(seconds);
+
             assert_eq!(
                 project.split_clip(first, time),
                 Err(EditError::OutsideClip { clip: first, time })
             );
         }
+
         assert_eq!(project.timeline, before);
     }
 
@@ -1513,7 +1621,9 @@ mod tests {
     fn clips_cut_by_a_time_skip_clips_starting_or_ending_there() {
         let (mut project, asset, first, _) = two_clip_project();
         let video = project.timeline.tracks.len();
+
         project.timeline.tracks.push(Track::new(TrackKind::Video));
+
         let upper = project
             .place_clip(asset, video, Time::from_seconds(5))
             .unwrap()
@@ -1525,6 +1635,7 @@ mod tests {
                 .map(|clip| clip.id)
                 .collect()
         };
+
         assert_eq!(cut(&project, 7), [first, upper]);
         assert_eq!(cut(&project, 10), [upper]);
         assert_eq!(cut(&project, 5), [first]);
@@ -1534,7 +1645,9 @@ mod tests {
     #[test]
     fn deleting_leaves_a_gap() {
         let (mut project, _, first, second) = two_clip_project();
+
         let deleted = project.delete_clip(first).unwrap();
+
         assert_eq!(deleted.id, first);
         assert_eq!(project.find_clip(first), None);
         assert_eq!(
@@ -1550,23 +1663,29 @@ mod tests {
     #[test]
     fn ripple_delete_pulls_later_clips_back_by_the_clip_length() {
         let (mut project, asset, first, second) = two_clip_project();
+
         let third = project
             .place_clip(asset, 0, Time::from_seconds(30))
             .unwrap()
             .id;
+
         project.split_clip(first, Time::from_seconds(4)).unwrap();
         project.ripple_delete_clip(first).unwrap();
+
         let starts: Vec<_> = project.timeline.tracks[0]
             .clips()
             .iter()
             .map(|clip| clip.start)
             .collect();
+
         assert_eq!(starts, [0, 16, 26].map(Time::from_seconds).to_vec());
         assert_eq!(
             project.find_clip(second).map(|(_, clip)| clip.source.start),
             Some(Time::ZERO)
         );
+
         project.ripple_delete_clip(second).unwrap();
+
         assert_eq!(
             project.find_clip(third).map(|(_, clip)| clip.start),
             Some(Time::from_seconds(16))
@@ -1581,12 +1700,16 @@ mod tests {
     #[test]
     fn added_tracks_join_the_others_of_their_kind() {
         use TrackKind::{Audio, Video};
+
         let mut timeline = Project::new("test").timeline;
+
         assert_eq!(timeline.add_track(Video), 1);
         assert_eq!(timeline.add_track(Audio), 3);
         assert_eq!(timeline.add_track(Video), 2);
         assert_eq!(kinds(&timeline), [Video, Video, Video, Audio, Audio]);
+
         let mut empty = Timeline::default();
+
         assert_eq!(empty.add_track(Audio), 0);
         assert_eq!(empty.add_track(Video), 0);
         assert_eq!(kinds(&empty), [Video, Audio]);
@@ -1596,12 +1719,15 @@ mod tests {
     fn only_empty_tracks_with_a_sibling_can_be_removed() {
         let (mut project, _, first, _) = two_clip_project();
         let timeline = &mut project.timeline;
+
         assert_eq!(
             timeline.remove_track(1),
             Err(EditError::LastTrack(TrackKind::Audio))
         );
         assert_eq!(timeline.remove_track(5), Err(EditError::UnknownTrack(5)));
+
         let spare = timeline.add_track(TrackKind::Video);
+
         assert_eq!(timeline.remove_track(0), Err(EditError::TrackNotEmpty(0)));
         assert!(timeline.remove_track(spare).unwrap().clips().is_empty());
         assert_eq!(project.find_clip(first).map(|(track, _)| track), Some(0));
@@ -1611,6 +1737,7 @@ mod tests {
     fn swapping_tracks_keeps_their_clips_and_kinds_apart() {
         let (mut project, _, first, _) = two_clip_project();
         let upper = project.timeline.add_track(TrackKind::Video);
+
         assert_eq!(
             project.timeline.swap_tracks(0, 2),
             Err(EditError::MixedTrackKinds {
@@ -1618,7 +1745,9 @@ mod tests {
                 second: TrackKind::Audio,
             })
         );
+
         project.timeline.swap_tracks(0, upper).unwrap();
+
         assert_eq!(
             project.find_clip(first).map(|(track, _)| track),
             Some(upper)
@@ -1629,6 +1758,7 @@ mod tests {
     #[test]
     fn pasting_copies_a_clip_under_a_new_id() {
         let (mut project, _, first, _) = two_clip_project();
+
         let original = project.find_clip(first).map(|(_, clip)| *clip).unwrap();
         let next = project.next_ids.clip;
 
@@ -1654,6 +1784,7 @@ mod tests {
     #[test]
     fn pasting_follows_the_placement_rules() {
         let (mut project, _, first, _) = two_clip_project();
+
         let original = project.find_clip(first).map(|(_, clip)| *clip).unwrap();
         let before = project.clone();
 
@@ -1685,6 +1816,7 @@ mod tests {
         let clamped = project
             .paste_clip(&original, 0, Time::from_seconds(-40))
             .unwrap_err();
+
         assert!(matches!(clamped, EditError::Overlapping(_)));
     }
 
@@ -1705,9 +1837,11 @@ mod tests {
         assert_eq!(project.asset(spare), None);
 
         project.delete_clip(first).unwrap();
+
         assert!(project.is_asset_used(asset));
 
         project.delete_clip(second).unwrap();
+
         assert!(!project.is_asset_used(asset));
         assert_eq!(project.remove_asset(asset).map(|asset| asset.id), Ok(asset));
         assert!(project.assets.is_empty());
@@ -1718,7 +1852,9 @@ mod tests {
         let mut project = Project::new("test");
 
         let first = project.add_asset("a.mkv".into(), video_info(1));
+
         project.remove_asset(first).unwrap();
+
         let second = project.add_asset("b.mkv".into(), video_info(1));
 
         assert_ne!(first, second);
@@ -1752,7 +1888,9 @@ mod tests {
     fn a_locked_track_refuses_every_edit_of_its_clips() {
         let (mut project, asset, first, _) = two_clip_project();
         let other = project.timeline.add_track(TrackKind::Video);
+
         let moved_in = project.place_clip(asset, other, Time::ZERO).unwrap().id;
+
         project.timeline.tracks[0].locked = true;
 
         let before = project.clone();
@@ -1809,11 +1947,13 @@ mod tests {
                 .map(Track::new)
                 .to_vec(),
         };
+
         for (track, asset) in [(0, 1), (1, 2)] {
             let clip = Clip {
                 asset: AssetId(asset),
                 ..clip(0, 4)
             };
+
             timeline.tracks[track].insert(clip).unwrap();
         }
 
@@ -1835,9 +1975,11 @@ mod tests {
     fn edit_points_are_the_starts_and_ends_of_clips_on_any_track() {
         let (mut project, asset, _, _) = two_clip_project();
         let upper = project.timeline.add_track(TrackKind::Video);
+
         project
             .place_clip(asset, upper, Time::from_seconds(12))
             .unwrap();
+
         let timeline = &project.timeline;
         let next = |seconds| timeline.next_edit_after(Time::from_seconds(seconds));
         let previous = |seconds| timeline.previous_edit_before(Time::from_seconds(seconds));

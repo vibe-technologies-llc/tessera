@@ -163,6 +163,7 @@ pub fn track_header(
             })
         })
     };
+
     let remove = removable.then(|| {
         cx.listener(move |panel: &mut TimelinePanel, _: &ClickEvent, _, cx| {
             panel.remove_track(index, cx);
@@ -184,6 +185,7 @@ pub fn track_header(
         TrackKind::Video => ("H", "Hide the track"),
         TrackKind::Audio => ("M", "Mute the track"),
     };
+
     let toggles = div()
         .flex()
         .gap(px(HEADER_BUTTON_GAP))
@@ -264,6 +266,7 @@ pub fn track_header(
             .child(label)
             .into_any_element(),
     };
+
     let (first_line_end, second_line) = if height == TrackHeight::Compact {
         (toggles, None)
     } else {
@@ -312,12 +315,14 @@ fn volume_readout(index: usize, volume: Gain, cx: &Context<TimelinePanel>) -> im
         .on_scroll(cx.listener(
             move |panel: &mut TimelinePanel, event: &ScrollEvent, window, cx| {
                 cx.stop_propagation();
+
                 let delta = event.delta.pixel_delta(window.line_height()).y;
                 let step = match f32::from(delta) {
                     up if up > 0. => VOLUME_STEP_TENTHS,
                     down if down < 0. => -VOLUME_STEP_TENTHS,
                     _ => return,
                 };
+
                 panel.adjust_track_volume(index, step, cx);
             },
         ))
@@ -432,24 +437,29 @@ mod tests {
     fn tracks_are_numbered_per_kind() {
         let tracks = [TrackKind::Video, TrackKind::Audio, TrackKind::Video].map(Track::new);
         let labels: Vec<_> = track_labels(&tracks).collect();
+
         assert_eq!(labels, ["V1", "A1", "V2"]);
     }
 
     #[test]
     fn higher_video_tracks_are_drawn_above_and_audio_below() {
         use TrackKind::{Audio, Video};
+
         let tracks = timeline(&[Video, Audio, Video, Audio, Video]).tracks;
+
         assert_eq!(display_order(&tracks), [4, 2, 0, 1, 3]);
     }
 
     #[test]
     fn rows_only_offer_swaps_within_a_kind() {
         use TrackKind::{Audio, Video};
+
         let rows = track_rows(&timeline(&[Video, Video, Audio]));
         let summary: Vec<_> = rows
             .iter()
             .map(|row| (row.label.as_str(), row.above, row.below, row.removable))
             .collect();
+
         assert_eq!(
             summary,
             [
@@ -463,6 +473,7 @@ mod tests {
     #[test]
     fn rows_show_a_custom_name_instead_of_the_numbered_label() {
         let mut timeline = timeline(&[TrackKind::Video, TrackKind::Audio]);
+
         timeline.tracks[0].name = "Cutaways".into();
 
         let labels: Vec<_> = track_rows(&timeline)
@@ -476,8 +487,10 @@ mod tests {
     #[test]
     fn a_disabled_remove_button_says_why() {
         use TrackKind::{Audio, Video};
+
         let mut timeline = timeline(&[Video, Video, Audio]);
         let mut clip_track = Track::new(Video);
+
         clip_track
             .insert(tessera_timeline::Clip {
                 id: tessera_timeline::ClipId(0),
@@ -514,6 +527,7 @@ mod tests {
     #[test]
     fn heights_cycle_and_add_up() {
         let mut timeline = timeline(&[TrackKind::Video, TrackKind::Audio]);
+
         timeline.tracks[0].height = TrackHeight::Tall;
         timeline.tracks[1].height = TrackHeight::Compact;
 

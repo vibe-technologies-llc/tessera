@@ -50,9 +50,11 @@ impl ProjectEditor {
         self.project.update(cx, |project, cx| {
             let edited = self.history.update(cx, |history, cx| {
                 let edited = history.apply(command, project, edit);
+
                 cx.notify();
                 edited
             });
+
             if edited.is_ok() {
                 cx.notify();
             }
@@ -100,6 +102,7 @@ impl ProjectEditor {
         self.project.update(cx, |project, cx| {
             let stepped = self.history.update(cx, |history, cx| {
                 let stepped = step(history, project);
+
                 cx.notify();
                 stepped
             });
@@ -127,17 +130,26 @@ mod tests {
                 project.timeline.add_track(TrackKind::Video);
             });
         };
+
         cx.update(add_track);
         cx.update(add_track);
         cx.update(|cx| editor.undo(cx));
+
         let mut replacement = Project::new("second");
+
         replacement.timeline.add_track(TrackKind::Audio);
         cx.update(|cx| editor.replace(replacement.clone(), cx));
+
         let current = |cx: &mut TestAppContext| cx.read(|cx| project.read(cx).clone());
+
         assert_eq!(current(cx), replacement);
+
         cx.update(|cx| editor.undo(cx));
+
         assert_eq!(current(cx), replacement);
+
         cx.update(|cx| editor.redo(cx));
+
         assert_eq!(current(cx), replacement);
     }
 }

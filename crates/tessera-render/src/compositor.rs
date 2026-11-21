@@ -63,6 +63,7 @@ impl Compositor {
             })
             .await?;
         let layer_bind_group_layout = create_layer_bind_group_layout(&device);
+
         let pipeline = create_pipeline(&device, &layer_bind_group_layout);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("tessera-layer-sampler"),
@@ -103,18 +104,22 @@ impl Compositor {
         layers: &[Layer<'_>],
     ) -> Result<Frame, Error> {
         let sequence = Size { width, height };
+
         self.validate(sequence, layers)?;
+
         let target = match self.target.take() {
             Some(target) if target.size == sequence => target,
             _ => self.create_target(sequence),
         };
         let frame = self.render(&target, layers);
+
         self.target = Some(target);
         frame
     }
 
     fn validate(&self, sequence: Size, layers: &[Layer<'_>]) -> Result<(), Error> {
         let max_side = self.device.limits().max_texture_dimension_2d;
+
         if sequence.width == 0 || sequence.height == 0 {
             return Err(Error::EmptySequence);
         }
@@ -124,6 +129,7 @@ impl Compositor {
                 return Err(Error::EmptyLayer { index });
             }
             check_side(layer.size(), max_side)?;
+
             let expected = packed_len(layer.size());
             if layer.bgra.len() != expected {
                 return Err(Error::LayerLength {
@@ -138,6 +144,7 @@ impl Compositor {
 
     fn render(&mut self, target: &Target, layers: &[Layer<'_>]) -> Result<Frame, Error> {
         let mut spare = std::mem::take(&mut self.layer_pool);
+
         let uploaded: Vec<(Size, LayerTexture)> = layers
             .iter()
             .map(|layer| {
@@ -146,6 +153,7 @@ impl Compositor {
                     .get_mut(&size)
                     .and_then(Vec::pop)
                     .unwrap_or_else(|| self.create_layer_texture(size));
+
                 self.upload(&texture, layer, target.size);
                 (size, texture)
             })
@@ -156,6 +164,7 @@ impl Compositor {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("tessera-composite"),
             });
+
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("tessera-composite"),
@@ -170,6 +179,7 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
+
             pass.set_pipeline(&self.pipeline);
             for (_, texture) in &uploaded {
                 pass.set_bind_group(0, &texture.bind_group, &[]);
@@ -207,19 +217,23 @@ impl Compositor {
             },
             extent(layer.size()),
         );
+
         let placement =
             placement_bytes(fit_rect(layer.size(), sequence), sequence, &layer.placement);
+
         self.queue
             .write_buffer(&texture.placement, 0, placement.as_flattened());
     }
 
     fn read_back(&self, target: &Target) -> Result<Frame, Error> {
         let (sender, receiver) = mpsc::channel();
+
         target
             .readback
             .map_async(wgpu::MapMode::Read, .., move |mapped| {
                 sender.send(mapped).ok();
             });
+
         let mapped = loop {
             self.device.poll(wgpu::PollType::wait_indefinitely())?;
             match receiver.try_recv() {
@@ -228,12 +242,15 @@ impl Compositor {
                 Err(TryRecvError::Disconnected) => break Err(wgpu::BufferAsyncError),
             }
         };
+
         mapped?;
+
         let row_bytes = target.size.width * BYTES_PER_PIXEL;
         let bgra = target
             .readback
             .get_mapped_range(..)
             .map(|padded| strip_row_padding(&padded, row_bytes, target.padded_bytes_per_row));
+
         target.readback.unmap();
         Ok(Frame {
             width: target.size.width,
@@ -279,6 +296,7 @@ impl Compositor {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tessera-layer"),
             layout: &self.layer_bind_group_layout,
@@ -418,11 +436,13 @@ fn extent(size: Size) -> wgpu::Extent3d {
 fn placement_bytes(rect: Rect, sequence: Size, placement: &Placement) -> PlacementBytes {
     let [left, top, right, bottom] = placement.crop.map(|side| side.clamp(0.0, 1.0));
     let (width, height) = (rect.width as f32, rect.height as f32);
+
     let centre = [
         rect.x as f32 + width / 2.0 + placement.offset[0] * sequence.width as f32,
         rect.y as f32 + height / 2.0 + placement.offset[1] * sequence.height as f32,
     ];
     let (sin, cos) = placement.rotation_degrees.to_radians().sin_cos();
+
     let corner = |u: f32, v: f32| {
         let local = [
             (u - 0.5) * width * placement.scale,
@@ -438,6 +458,7 @@ fn placement_bytes(rect: Rect, sequence: Size, placement: &Placement) -> Placeme
         ]
     };
     let (u0, v0, u1, v1) = (left, top, 1.0 - right, 1.0 - bottom);
+
     let floats: [f32; PLACEMENT_FLOATS] = [
         corner(u0, v0),
         corner(u1, v0),
@@ -457,6 +478,7 @@ fn placement_bytes(rect: Rect, sequence: Size, placement: &Placement) -> Placeme
 fn strip_row_padding(padded: &[u8], row_bytes: u32, padded_bytes_per_row: u32) -> Vec<u8> {
     let rows = padded.chunks_exact(padded_bytes_per_row as usize);
     let mut packed = Vec::with_capacity(rows.len() * row_bytes as usize);
+
     for row in rows {
         packed.extend_from_slice(&row[..row_bytes as usize]);
     }
@@ -503,12 +525,14 @@ mod tests {
             .iter()
             .zip(expected)
             .all(|(&actual, expected)| actual.abs_diff(expected) <= 2);
+
         assert!(near, "{actual:?} is not within 2 of {expected:?}");
     }
 
     #[test]
     fn empty_layer_list_gives_opaque_black() {
         let frame = compositor().composite(6, 3, &[]).unwrap();
+
         assert_eq!((frame.width, frame.height), (6, 3));
         assert_eq!(frame.bgra, solid(6, 3, OPAQUE_BLACK));
     }
@@ -516,6 +540,7 @@ mod tests {
     #[test]
     fn full_size_layer_comes_back_unchanged() {
         let (width, height) = (37, 5);
+
         let bgra: Vec<u8> = (0..width * height)
             .flat_map(|index| {
                 let index = index as u8;
@@ -525,6 +550,7 @@ mod tests {
         let frame = compositor()
             .composite(width, height, &[layer(width, height, &bgra)])
             .unwrap();
+
         assert_eq!(frame.bgra, bgra);
     }
 
@@ -533,13 +559,17 @@ mod tests {
         let red = solid(8, 4, RED);
         let blue = solid(8, 4, BLUE);
         let mut compositor = compositor();
+
         let frame = compositor
             .composite(8, 4, &[layer(8, 4, &red), layer(8, 4, &blue)])
             .unwrap();
+
         assert_eq!(frame.bgra, blue);
+
         let frame = compositor
             .composite(8, 4, &[layer(8, 4, &blue), layer(8, 4, &red)])
             .unwrap();
+
         assert_eq!(frame.bgra, red);
     }
 
@@ -547,9 +577,11 @@ mod tests {
     fn half_transparent_layer_blends_over_the_one_below() {
         let bottom = solid(4, 4, [0, 0, 200, 255]);
         let top = solid(4, 4, [100, 0, 0, 128]);
+
         let frame = compositor()
             .composite(4, 4, &[layer(4, 4, &bottom), layer(4, 4, &top)])
             .unwrap();
+
         assert_near(pixel(&frame, 1, 2), [50, 0, 100, 255]);
     }
 
@@ -559,6 +591,7 @@ mod tests {
         let frame = compositor()
             .composite(64, 32, &[layer(32, 32, &green)])
             .unwrap();
+
         assert_eq!(pixel(&frame, 32, 16), GREEN);
         assert_eq!(pixel(&frame, 4, 16), OPAQUE_BLACK);
         assert_eq!(pixel(&frame, 59, 16), OPAQUE_BLACK);
@@ -570,6 +603,7 @@ mod tests {
         let frame = compositor()
             .composite(32, 32, &[layer(64, 16, &green)])
             .unwrap();
+
         assert_eq!(pixel(&frame, 16, 16), GREEN);
         assert_eq!(pixel(&frame, 16, 4), OPAQUE_BLACK);
         assert_eq!(pixel(&frame, 16, 27), OPAQUE_BLACK);
@@ -579,9 +613,11 @@ mod tests {
     fn letterbox_bars_show_the_layer_below() {
         let red = solid(32, 32, RED);
         let green = solid(64, 16, GREEN);
+
         let frame = compositor()
             .composite(32, 32, &[layer(32, 32, &red), layer(64, 16, &green)])
             .unwrap();
+
         assert_eq!(pixel(&frame, 16, 16), GREEN);
         assert_eq!(pixel(&frame, 16, 4), RED);
     }
@@ -595,6 +631,7 @@ mod tests {
         let frame = compositor()
             .composite(40, 20, &[layer(4, 2, &halves)])
             .unwrap();
+
         assert_eq!(pixel(&frame, 5, 10), RED);
         assert_eq!(pixel(&frame, 34, 10), BLUE);
         assert_eq!(pixel(&frame, 0, 0), RED);
@@ -604,13 +641,19 @@ mod tests {
     #[test]
     fn changing_the_sequence_size_rebuilds_the_target() {
         let mut compositor = compositor();
+
         let frame = compositor.composite(8, 4, &[]).unwrap();
+
         assert_eq!(frame.bgra.len(), 8 * 4 * 4);
+
         let green = solid(5, 9, GREEN);
         let frame = compositor.composite(5, 9, &[layer(5, 9, &green)]).unwrap();
+
         assert_eq!((frame.width, frame.height), (5, 9));
         assert_eq!(frame.bgra, green);
+
         let target = compositor.target.as_ref().unwrap();
+
         assert_eq!(
             target.size,
             Size {
@@ -618,16 +661,22 @@ mod tests {
                 height: 9
             }
         );
+
         let frame = compositor.composite(8, 4, &[]).unwrap();
+
         assert_eq!(frame.bgra, solid(8, 4, OPAQUE_BLACK));
     }
 
     #[test]
     fn same_size_target_is_kept() {
         let mut compositor = compositor();
+
         compositor.composite(8, 4, &[]).unwrap();
+
         let first = compositor.target.as_ref().unwrap().texture.clone();
+
         compositor.composite(8, 4, &[]).unwrap();
+
         assert_eq!(compositor.target.as_ref().unwrap().texture, first);
     }
 
@@ -640,13 +689,16 @@ mod tests {
         let red = solid(16, 16, RED);
         let blue = solid(16, 16, BLUE);
         let mut compositor = compositor();
+
         compositor
             .composite(16, 16, &[layer(16, 16, &red)])
             .unwrap();
+
         let pooled = compositor.layer_pool[&size][0].texture.clone();
         let frame = compositor
             .composite(16, 16, &[layer(16, 16, &blue)])
             .unwrap();
+
         assert_eq!(frame.bgra, blue);
         assert_eq!(compositor.layer_pool[&size].len(), 1);
         assert_eq!(compositor.layer_pool[&size][0].texture, pooled);
@@ -654,6 +706,7 @@ mod tests {
         compositor
             .composite(16, 16, &[layer(16, 16, &red), layer(16, 16, &blue)])
             .unwrap();
+
         assert_eq!(compositor.layer_pool[&size].len(), 2);
         assert!(
             compositor.layer_pool[&size]
@@ -662,9 +715,11 @@ mod tests {
         );
 
         let green = solid(8, 8, GREEN);
+
         compositor
             .composite(16, 16, &[layer(8, 8, &green)])
             .unwrap();
+
         assert!(!compositor.layer_pool.contains_key(&size));
         assert_eq!(compositor.layer_pool.len(), 1);
     }
@@ -673,6 +728,7 @@ mod tests {
     fn invalid_sizes_and_lengths_are_errors() {
         let mut compositor = compositor();
         let green = solid(4, 4, GREEN);
+
         assert!(matches!(
             compositor.composite(0, 4, &[]),
             Err(Error::EmptySequence)

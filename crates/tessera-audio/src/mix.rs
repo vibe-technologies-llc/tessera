@@ -20,13 +20,13 @@ struct Span<'a> {
     frames: Range<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct Source {
     path: PathBuf,
     stream: usize,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct DecoderKey {
     source: Source,
     track: usize,
@@ -53,10 +53,12 @@ impl Mixer {
 
     pub fn set_project(&mut self, project: Project) {
         let rate_changed = project.settings.sample_rate != self.sample_rate();
+
         self.project = project;
         if rate_changed {
             self.decoders.clear();
         }
+
         let project = &self.project;
         let held = |source: &Source| {
             project.assets.iter().any(|asset| {
@@ -64,6 +66,7 @@ impl Mixer {
                     && asset.info.audio().any(|audio| audio.index == source.stream)
             })
         };
+
         self.decoders
             .retain(|key, _| held(&key.source) && key.track < project.timeline.tracks.len());
         self.failed.retain(held);
@@ -75,17 +78,21 @@ impl Mixer {
 
     pub fn render(&mut self, first: i64, out: &mut [f32]) {
         out.fill(0.0);
+
         let sample_rate = self.sample_rate();
         let spans = spans(&self.project, sample_rate, first, out.len() / CHANNELS);
+
         for span in spans {
             let path = span.path;
             let source = Source {
                 path: path.to_owned(),
                 stream: span.stream,
             };
+
             if self.failed.contains(&source) {
                 continue;
             }
+
             let key = DecoderKey {
                 source,
                 track: span.track,
@@ -220,6 +227,7 @@ mod tests {
                 NonZero::new(2).unwrap(),
             ))],
         };
+
         let asset = project.add_asset(TONE.into(), info);
         let track = project
             .timeline
@@ -233,9 +241,11 @@ mod tests {
     #[test]
     fn blocks_before_and_after_a_clip_are_silent() {
         let (mut project, asset, track) = project_with_tone();
+
         project
             .place_clip(asset, track, Time::from_seconds(1))
             .unwrap();
+
         assert!(spans(&project, RATE, 0, 1024).is_empty());
         assert!(spans(&project, RATE, 3 * ONE_SECOND, 1024).is_empty());
     }
@@ -243,10 +253,13 @@ mod tests {
     #[test]
     fn a_block_straddling_the_clip_start_reads_from_the_source_start() {
         let (mut project, asset, track) = project_with_tone();
+
         project
             .place_clip(asset, track, Time::from_seconds(1))
             .unwrap();
+
         let spans = spans(&project, RATE, ONE_SECOND - 100, 1024);
+
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].source_sample, 0);
         assert_eq!(spans[0].frames, 100..1024);
@@ -255,9 +268,12 @@ mod tests {
     #[test]
     fn consecutive_blocks_continue_in_the_source() {
         let (mut project, asset, track) = project_with_tone();
+
         project.place_clip(asset, track, Time::ZERO).unwrap();
+
         let first = spans(&project, RATE, 0, 1024);
         let second = spans(&project, RATE, 1024, 1024);
+
         assert_eq!(first[0].frames, 0..1024);
         assert_eq!(second[0].source_sample, 1024);
         assert_eq!(second[0].frames, 0..1024);
@@ -266,12 +282,16 @@ mod tests {
     #[test]
     fn a_trimmed_clip_starts_inside_its_source() {
         let (mut project, asset, track) = project_with_tone();
+
         let clip = project.place_clip(asset, track, Time::ZERO).unwrap();
         let half_second = Time::from_samples(ONE_SECOND / 2, RATE);
+
         project
             .trim_clip(clip.id, ClipEdge::Start, half_second)
             .unwrap();
+
         let spans = spans(&project, RATE, 0, RATE.get() as usize);
+
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].source_sample, ONE_SECOND / 2);
         assert_eq!(
@@ -302,17 +322,21 @@ mod tests {
         let (mut project, asset, track) = project_with_tone();
         let start = tessera_timeline::FrameRate::NTSC_30.frame_to_time(1);
         let first_sample = ceil_samples(start, RATE);
+
         project.place_clip(asset, track, start).unwrap();
 
         assert_ne!(Time::from_samples(first_sample, RATE), start);
 
         let mut next_source = 0;
+
         for block in 0..4 {
             let spans = spans(&project, RATE, block * 1024, 1024);
             let Some(span) = spans.first() else {
                 continue;
             };
+
             assert_eq!(span.source_sample, next_source, "block {block}");
+
             next_source = span.source_sample + span.frames.len() as i64;
         }
 
@@ -323,6 +347,7 @@ mod tests {
     fn two_clips_of_one_file_on_different_tracks_read_separately() {
         let (mut project, asset, track) = project_with_tone();
         let second_track = project.timeline.add_track(TrackKind::Audio);
+
         project.place_clip(asset, track, Time::ZERO).unwrap();
         project.place_clip(asset, second_track, Time::ZERO).unwrap();
 
@@ -337,7 +362,9 @@ mod tests {
     #[test]
     fn a_clip_reads_the_audio_stream_it_chose() {
         let (mut project, asset, track) = project_with_tone();
+
         let mut info = project.asset(asset).unwrap().info.clone();
+
         info.streams.push(Stream::Audio(AudioStream::new(
             TONE_STREAM + 1,
             "flac",
@@ -345,6 +372,7 @@ mod tests {
             NonZero::new(2).unwrap(),
         )));
         project.relink_asset(asset, TONE.into(), info).unwrap();
+
         let clip = project.place_clip(asset, track, Time::ZERO).unwrap();
 
         assert_eq!(spans(&project, RATE, 0, 16)[0].stream, TONE_STREAM);
@@ -359,8 +387,11 @@ mod tests {
     #[test]
     fn a_block_ending_inside_a_clip_stops_at_its_end() {
         let (mut project, asset, track) = project_with_tone();
+
         project.place_clip(asset, track, Time::ZERO).unwrap();
+
         let spans = spans(&project, RATE, 2 * ONE_SECOND - 10, 1024);
+
         assert_eq!(spans[0].frames, 0..10);
     }
 
@@ -368,15 +399,19 @@ mod tests {
     fn every_audio_track_contributes() {
         let (mut project, asset, track) = project_with_tone();
         let second_track = project.timeline.add_track(TrackKind::Audio);
+
         project.place_clip(asset, track, Time::ZERO).unwrap();
         project.place_clip(asset, second_track, Time::ZERO).unwrap();
+
         assert_eq!(spans(&project, RATE, 0, 1024).len(), 2);
     }
 
     #[test]
     fn clip_gain_and_track_volume_scale_a_clip_and_silence_leaves_it_out() {
         let (mut project, asset, track) = project_with_tone();
+
         let clip = project.place_clip(asset, track, Time::ZERO).unwrap();
+
         project.adjust_clip_gains(&[clip.id], 60).unwrap();
         project.timeline.tracks[track].volume = Gain::from_tenths(-60).unwrap();
 
@@ -397,6 +432,7 @@ mod tests {
             stream,
         };
         let mut mixer = Mixer::new(project.clone());
+
         mixer.failed.extend([
             source("/media/gone.wav", 0),
             source(TONE, 0),
@@ -413,6 +449,7 @@ mod tests {
         let (mut project, asset, track) = project_with_tone();
         let second = project.timeline.add_track(TrackKind::Audio);
         let third = project.timeline.add_track(TrackKind::Audio);
+
         for track in [track, second, third] {
             project.place_clip(asset, track, Time::ZERO).unwrap();
         }
@@ -438,9 +475,11 @@ mod tests {
         }
         for sample in [0.95, 1.0, 1.7, 40.0, f32::MAX] {
             let limited_up = limited(sample);
+
             assert!(limited_up > LIMITER_KNEE && limited_up <= 1.0, "{sample}");
             assert_eq!(limited(-sample), -limited_up);
         }
+
         assert!(limited(0.95) < limited(1.7));
     }
 }

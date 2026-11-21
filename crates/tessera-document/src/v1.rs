@@ -12,7 +12,7 @@ use tessera_timeline::{
 
 use crate::{FormatError, ValidationError};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
     name: String,
@@ -28,7 +28,7 @@ pub struct Project {
     out_point_flicks: Option<i64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Marker {
     id: u64,
@@ -36,7 +36,7 @@ struct Marker {
     name: String,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum TrackHeight {
     Compact,
@@ -44,7 +44,7 @@ enum TrackHeight {
     Tall,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct SequenceSettings {
     width: u32,
@@ -53,14 +53,14 @@ struct SequenceSettings {
     sample_rate: u32,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Rational {
     numerator: u32,
     denominator: u32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Asset {
     id: u64,
@@ -69,7 +69,7 @@ struct Asset {
     streams: Vec<Stream>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Stream {
     Video {
@@ -94,14 +94,14 @@ enum Stream {
     },
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum TrackKind {
     Video,
     Audio,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Track {
     kind: TrackKind,
@@ -114,7 +114,7 @@ struct Track {
     clips: Vec<Clip>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Clip {
     id: u64,
@@ -129,7 +129,7 @@ struct Clip {
     opacity_permille: u16,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Transform {
     x: i32,
@@ -139,7 +139,7 @@ struct Transform {
     crop_permille: Crop,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Crop {
     left: u16,
@@ -199,6 +199,7 @@ impl TryFrom<&model::Project> for Project {
 impl Project {
     pub fn encode(project: &model::Project, directory: Option<&Path>) -> Result<Self, FormatError> {
         let mut encoded = Self::from_model(project)?;
+
         if let Some(directory) = directory {
             for asset in &mut encoded.assets {
                 if let Some(stored) = stored_path(Path::new(&asset.path), directory) {
@@ -211,6 +212,7 @@ impl Project {
 
     pub fn decode(self, directory: Option<&Path>) -> Result<model::Project, ValidationError> {
         let mut project = model::Project::try_from(self)?;
+
         if let Some(directory) = directory {
             for asset in std::sync::Arc::make_mut(&mut project.assets) {
                 if asset.path.is_relative() {
@@ -417,8 +419,10 @@ impl TryFrom<Project> for model::Project {
                 link: LinkId(project.next_link_id),
             },
         };
+
         for asset in project.assets {
             let asset = model::Asset::try_from(asset)?;
+
             if rebuilt.asset(asset.id).is_some() {
                 return Err(ValidationError::DuplicateAsset(asset.id));
             }
@@ -430,9 +434,12 @@ impl TryFrom<Project> for model::Project {
             }
             std::sync::Arc::make_mut(&mut rebuilt.assets).push(asset);
         }
+
         let mut clip_ids = HashSet::new();
+
         for track in project.tracks {
             let track = track.rebuilt(&rebuilt)?;
+
             if let Some(repeated) = track.clips().iter().find(|clip| !clip_ids.insert(clip.id)) {
                 return Err(ValidationError::DuplicateClip(repeated.id));
             }
@@ -449,9 +456,12 @@ impl TryFrom<Project> for model::Project {
             rebuilt.timeline.tracks.push(track);
         }
         check_links(&rebuilt)?;
+
         let mut marker_ids = HashSet::new();
+
         for marker in project.markers {
             let id = MarkerId(marker.id);
+
             if !marker_ids.insert(id) {
                 return Err(ValidationError::DuplicateMarker(id));
             }
@@ -476,6 +486,7 @@ impl TryFrom<Project> for model::Project {
         rebuilt
             .markers
             .sort_by_key(|marker| (marker.time, marker.id));
+
         let in_out_valid = [rebuilt.in_point, rebuilt.out_point]
             .into_iter()
             .flatten()
@@ -484,6 +495,7 @@ impl TryFrom<Project> for model::Project {
                 (Some(start), Some(end)) => start < end,
                 _ => true,
             };
+
         if !in_out_valid {
             return Err(ValidationError::InOutPoints);
         }
@@ -503,6 +515,7 @@ impl TryFrom<Project> for model::Project {
 
 fn check_links(project: &model::Project) -> Result<(), ValidationError> {
     let mut groups: BTreeMap<LinkId, Vec<(usize, model::Clip)>> = BTreeMap::new();
+
     for (track, clip) in project
         .timeline
         .tracks
@@ -525,9 +538,11 @@ fn check_links(project: &model::Project) -> Result<(), ValidationError> {
         let [(first_track, first), rest @ ..] = members.as_slice() else {
             continue;
         };
+
         if rest.is_empty() {
             return Err(ValidationError::LoneLink(link));
         }
+
         let mut tracks = HashSet::from([*first_track]);
         for (track, member) in rest {
             if !tracks.insert(*track) {
@@ -536,6 +551,7 @@ fn check_links(project: &model::Project) -> Result<(), ValidationError> {
                     track: *track,
                 });
             }
+
             let in_step = member.asset == first.asset
                 && member.start == first.start
                 && member.source == first.source;
@@ -555,6 +571,7 @@ impl TryFrom<SequenceSettings> for model::SequenceSettings {
             numerator,
             denominator,
         } = settings.frame_rate;
+
         let frame_rate =
             settings
                 .frame_rate
@@ -591,10 +608,13 @@ impl TryFrom<Asset> for model::Asset {
 
     fn try_from(asset: Asset) -> Result<Self, ValidationError> {
         let id = AssetId(asset.id);
+
         if let Some(flicks) = asset.duration_flicks.filter(|&flicks| flicks <= 0) {
             return Err(ValidationError::NonPositiveDuration { asset: id, flicks });
         }
+
         let mut indices = HashSet::new();
+
         if let Some(repeated) = asset
             .streams
             .iter()
@@ -717,6 +737,7 @@ impl Stream {
 impl Track {
     fn rebuilt(self, project: &model::Project) -> Result<model::Track, ValidationError> {
         let mut track = model::Track::new(self.kind.into());
+
         track.name = self.name;
         track.locked = self.locked;
         track.muted = self.muted;
@@ -728,6 +749,7 @@ impl Track {
             })?;
         for clip in self.clips {
             let clip = clip.rebuilt(project, track.kind)?;
+
             track.insert(clip).map_err(|refused| match refused {
                 InsertError::Invalid(invalid) => ValidationError::InvalidClip(invalid),
                 InsertError::Overlapping(source) => ValidationError::Overlapping {
@@ -768,18 +790,21 @@ impl Clip {
                 },
             )?,
         };
+
         clip.transform
             .check()
             .map_err(|source| ValidationError::ClipTransform {
                 clip: clip.id,
                 source,
             })?;
+
         let asset = project
             .asset(clip.asset)
             .ok_or(ValidationError::UnknownAsset {
                 clip: clip.id,
                 asset: clip.asset,
             })?;
+
         if !asset.has_stream(kind) {
             return Err(ValidationError::MissingStream {
                 clip: clip.id,
@@ -929,6 +954,7 @@ mod tests {
 
     fn refused(edit: impl FnOnce(&mut Value)) -> ValidationError {
         let mut document = valid();
+
         edit(&mut document);
         rebuilt(document).unwrap_err()
     }
@@ -936,6 +962,7 @@ mod tests {
     #[test]
     fn a_consistent_document_rebuilds_the_project() {
         let project = rebuilt(valid()).unwrap();
+
         assert_eq!(project.settings.frame_rate, FrameRate::FPS_25);
         assert_eq!(project.asset(AssetId(7)).unwrap().info.duration, None);
         assert_eq!(
@@ -947,12 +974,14 @@ mod tests {
                 link: LinkId(2),
             }
         );
+
         let ids: Vec<Vec<ClipId>> = project
             .timeline
             .tracks
             .iter()
             .map(|track| track.clips().iter().map(|clip| clip.id).collect())
             .collect();
+
         assert_eq!(ids, [vec![ClipId(0), ClipId(1)], vec![ClipId(2)]]);
     }
 
@@ -1074,7 +1103,9 @@ mod tests {
         );
 
         let mut document = valid();
+
         let mut audio = document["assets"][1]["streams"][0].clone();
+
         audio["index"] = json!(1);
         document["assets"][0]["streams"]
             .as_array_mut()
@@ -1087,6 +1118,7 @@ mod tests {
     #[test]
     fn frame_rates_may_be_arbitrary_up_to_a_frame_per_flick() {
         let mut document = valid();
+
         document["settings"]["frame_rate"] = json!({ "numerator": 44, "denominator": 1 });
         document["assets"][0]["streams"][0]["frame_rate"] =
             json!({ "numerator": 60, "denominator": 2 });
@@ -1273,6 +1305,7 @@ mod tests {
     #[test]
     fn clips_on_a_track_must_not_overlap() {
         let error = refused(|document| document["tracks"][0]["clips"][1] = clip(1, 4, 3, 4, 6));
+
         assert!(matches!(
             error,
             ValidationError::Overlapping { clip: ClipId(1), source }
@@ -1344,6 +1377,7 @@ mod tests {
                 ValidationError::InOutPoints
             );
         }
+
         assert_eq!(
             refused(|document| document["in_point_flicks"] = json!(-1)),
             ValidationError::InOutPoints
@@ -1391,8 +1425,10 @@ mod tests {
         );
 
         let mut document = valid();
+
         video(&mut document)["rotation_degrees"] = json!(270);
         document["tracks"][1]["clips"][0]["audio_stream"] = json!(0);
+
         let project = rebuilt(document).unwrap();
 
         let stream = project
@@ -1402,6 +1438,7 @@ mod tests {
             .video()
             .next()
             .unwrap();
+
         assert_eq!(stream.rotation, Rotation::Counterclockwise);
         assert_eq!(project.timeline.tracks[1].clips()[0].audio_stream, Some(0));
     }
@@ -1428,8 +1465,10 @@ mod tests {
         );
 
         let mut document = valid();
+
         first_clip(&mut document)["transform"]["rotation_tenths_deg"] = json!(-900);
         first_clip(&mut document)["opacity_permille"] = json!(0);
+
         let project = rebuilt(document).unwrap();
         let clip = project.timeline.tracks[0].clips()[0];
 

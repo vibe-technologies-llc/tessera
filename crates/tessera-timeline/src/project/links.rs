@@ -25,6 +25,7 @@ impl Project {
     pub fn with_partners(&self, ids: &[ClipId]) -> Vec<ClipId> {
         let mut seen = BTreeSet::new();
         let mut all = Vec::new();
+
         for &id in ids {
             let group = std::iter::once(id).chain(self.partners(id).into_iter().map(|(_, c)| c.id));
             for member in group {
@@ -43,6 +44,7 @@ impl Project {
             TrackKind::Video => TrackKind::Audio,
             TrackKind::Audio => TrackKind::Video,
         };
+
         let ordinal = tracks[..track]
             .iter()
             .filter(|track| track.kind == kind)
@@ -73,11 +75,13 @@ impl Project {
             return Ok(vec![(track, clip)]);
         };
         let link = Some(self.next_ids.link);
+
         let partner = Clip {
             id: ClipId(clip.id.0 + 1),
             link,
             ..clip
         };
+
         self.timeline.tracks[other].check_insert(&partner)?;
         Ok(vec![(track, Clip { link, ..clip }), (other, partner)])
     }
@@ -118,6 +122,7 @@ impl Project {
 
     pub fn link_clips(&mut self, ids: &[ClipId]) -> Result<Vec<Clip>, EditError> {
         let mut groups: BTreeMap<(AssetId, Time, Time, Time), Vec<ClipId>> = BTreeMap::new();
+
         for &id in ids {
             let (_, clip) = self.located_clip(id)?;
             let key = (
@@ -131,20 +136,24 @@ impl Project {
                 members.push(id);
             }
         }
+
         let groups: Vec<Vec<ClipId>> = groups
             .into_values()
             .filter(|members| members.len() > 1)
             .collect();
+
         if groups.is_empty() {
             return Err(EditError::NothingToLink);
         }
         self.atomically(|project| {
             let mut linked = Vec::new();
+
             for members in groups {
                 let link = Some(project.next_ids.take_link());
                 for id in members {
                     let (track, clip) = project.located_clip(id)?;
                     let clip = Clip { link, ..clip };
+
                     project.set_clip(track, clip);
                     linked.push(clip);
                 }
@@ -163,12 +172,14 @@ impl Project {
         self.atomically(|project| {
             let link = (planned.len() > 1).then(|| project.next_ids.take_link());
             let mut placed = Vec::new();
+
             for (track, planned) in planned {
                 let clip = Clip {
                     id: project.next_ids.take_clip(),
                     link,
                     ..planned
                 };
+
                 project.timeline.tracks[track].insert(clip)?;
                 placed.push(clip);
             }
@@ -185,6 +196,7 @@ impl Project {
         self.atomically(|project| {
             let mut tail_links: BTreeMap<LinkId, LinkId> = BTreeMap::new();
             let mut split = Vec::new();
+
             for id in ids {
                 let link = project.find_clip(id).and_then(|(_, clip)| clip.link);
                 let tail_link = link.map(|link| {
@@ -192,6 +204,7 @@ impl Project {
                         .entry(link)
                         .or_insert_with(|| project.next_ids.take_link())
                 });
+
                 split.push(project.split_alone(id, at, tail_link)?);
             }
             Ok(split)
@@ -210,22 +223,26 @@ impl Project {
             .into_iter()
             .flatten()
             .collect();
+
         self.drop_links(&links);
         Ok(())
     }
 
     pub(super) fn settle_links(&mut self) {
         let mut groups: BTreeMap<LinkId, Vec<Clip>> = BTreeMap::new();
+
         for clip in self.timeline.tracks.iter().flat_map(|track| track.clips()) {
             if let Some(link) = clip.link {
                 groups.entry(link).or_default().push(*clip);
             }
         }
+
         let broken: BTreeSet<LinkId> = groups
             .into_iter()
             .filter(|(_, members)| !in_step(members))
             .map(|(link, _)| link)
             .collect();
+
         self.drop_links(&broken);
     }
 
@@ -294,12 +311,14 @@ mod tests {
             duration: Some(seconds(4)),
             streams,
         };
+
         let asset = project.add_asset("a.mkv".into(), info);
         (project, asset)
     }
 
     fn placed_pair() -> (Project, AssetId, Clip, Clip) {
         let (mut project, asset) = project_with(vec![video(), audio()]);
+
         let placed = project.place_linked(asset, V1, seconds(2)).unwrap();
         let [picture, sound] = placed[..] else {
             panic!("expected two clips, got {placed:?}");
@@ -326,6 +345,7 @@ mod tests {
         assert_eq!(project.with_partners(&[sound.id]), [sound.id, picture.id]);
 
         let (mut silent, asset) = project_with(vec![video()]);
+
         let placed = silent.place_linked(asset, V1, Time::ZERO).unwrap();
 
         assert_eq!(placed.len(), 1);
@@ -342,7 +362,9 @@ mod tests {
                 streams: vec![audio()],
             },
         );
+
         project.place_clip(audio_only, A1, seconds(10)).unwrap();
+
         let before = project.clone();
 
         let refused = project.place_linked(asset, V1, seconds(9));
@@ -370,6 +392,7 @@ mod tests {
 
         let second_video = project.timeline.add_track(TrackKind::Video);
         let sound_track = clip(&project, sound.id).0;
+
         project
             .move_clip(picture.id, second_video, seconds(1))
             .unwrap();
@@ -397,6 +420,7 @@ mod tests {
                 streams: vec![audio()],
             },
         );
+
         project
             .trim_clip(picture.id, ClipEdge::End, seconds(4))
             .unwrap();
@@ -407,6 +431,7 @@ mod tests {
         );
 
         project.place_clip(audio_only, A1, seconds(5)).unwrap();
+
         let trimmed = project
             .trim_clip(picture.id, ClipEdge::End, seconds(6))
             .unwrap();
@@ -426,6 +451,7 @@ mod tests {
         let (head, tail) = project.split_clip(picture.id, seconds(3)).unwrap();
 
         let sound_clips = project.timeline.tracks[A1].clips().to_vec();
+
         assert_eq!(sound_clips.len(), 2);
         assert_eq!(sound_clips[0].link, head.link);
         assert_eq!(sound_clips[1].link, tail.link);
@@ -437,16 +463,19 @@ mod tests {
     #[test]
     fn deleting_one_clip_deletes_its_partner_and_ripple_pulls_both_tracks() {
         let (mut project, asset, picture, sound) = placed_pair();
+
         let later = project.place_linked(asset, V1, seconds(6)).unwrap();
 
         project.ripple_delete_clip(picture.id).unwrap();
 
         assert!(project.find_clip(sound.id).is_none());
+
         for later in later {
             assert_eq!(clip(&project, later.id).1.start, seconds(2));
         }
 
         let survivor = project.timeline.tracks[V1].clips()[0].id;
+
         project.delete_clip(survivor).unwrap();
 
         assert!(
@@ -477,6 +506,7 @@ mod tests {
     #[test]
     fn an_edit_that_puts_partners_out_of_step_unlinks_them() {
         let (mut project, asset, picture, sound) = placed_pair();
+
         project
             .trim_clip(picture.id, ClipEdge::End, seconds(4))
             .unwrap();
@@ -487,6 +517,7 @@ mod tests {
         assert_eq!(clip(&project, sound.id).1.link, None);
 
         let pair = project.place_linked(asset, V1, seconds(8)).unwrap();
+
         project.unlink_clips(&[pair[1].id]).unwrap();
 
         assert!(project.partners(pair[0].id).is_empty());
@@ -501,6 +532,7 @@ mod tests {
         let [new_picture, new_sound] = inserted[..] else {
             panic!("expected two clips, got {inserted:?}");
         };
+
         assert_eq!(clip(&project, new_picture.id).0, V1);
         assert_eq!(clip(&project, new_sound.id).0, A1);
         assert!(new_picture.link.is_some() && new_picture.link == new_sound.link);
@@ -522,9 +554,11 @@ mod tests {
     #[test]
     fn overwriting_both_tracks_links_the_new_pair_and_keeps_the_cut_tails_together() {
         let (mut project, _, picture, sound) = placed_pair();
+
         project
             .trim_clip(picture.id, ClipEdge::End, seconds(6))
             .unwrap();
+
         let short = project.add_asset(
             "short.mkv".into(),
             MediaInfo {
@@ -552,6 +586,7 @@ mod tests {
     #[test]
     fn unlinked_clips_link_again_when_they_are_still_in_step() {
         let (mut project, asset, picture, sound) = placed_pair();
+
         project.unlink_clips(&[picture.id]).unwrap();
 
         let linked = project.link_clips(&[picture.id, sound.id]).unwrap();
@@ -574,6 +609,7 @@ mod tests {
     fn linking_one_clip_of_a_pair_elsewhere_drops_the_link_left_behind() {
         let (mut project, _, picture, sound) = placed_pair();
         let second_audio = project.timeline.add_track(TrackKind::Audio);
+
         let copy = project
             .paste_clips(&[(sound, second_audio, sound.start)])
             .unwrap()[0];

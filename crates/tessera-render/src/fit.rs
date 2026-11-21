@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Size {
     pub width: u32,
     pub height: u32,
@@ -17,6 +17,7 @@ pub fn fit_rect(source: Size, target: Size) -> Rect {
     let source_height = u64::from(source.height);
     let target_width = u64::from(target.width);
     let target_height = u64::from(target.height);
+
     let source_is_wider = source_width * target_height >= source_height * target_width;
     let (width, height) = if source_is_wider {
         let height = scale_rounded(target_width, source_height, source_width);

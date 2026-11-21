@@ -1,6 +1,6 @@
 use std::fmt;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Gain(i32);
 
 impl Gain {
@@ -41,6 +41,7 @@ impl fmt::Display for Gain {
         if *self == Self::SILENT {
             return formatter.write_str("−∞ dB");
         }
+
         let sign = match self.0 {
             0 => "",
             1.. => "+",

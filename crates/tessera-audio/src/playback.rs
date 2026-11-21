@@ -16,6 +16,7 @@ impl TimelinePlayback {
         let pending = Arc::new(Mutex::new(None::<Project>));
         let mut mixer = Mixer::new(project.clone());
         let start = from.to_samples(sample_rate);
+
         let output = Output::start(sample_rate, {
             let pending = pending.clone();
             move |first: i64, block: &mut [f32]| {
@@ -23,6 +24,7 @@ impl TimelinePlayback {
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .take();
+
                 if let Some(project) = updated {
                     mixer.set_project(project);
                 }
@@ -67,6 +69,7 @@ mod tests {
         let mut project = Project::new("heard");
 
         let mut marked = project.clone();
+
         marked.add_marker(Time::from_seconds(1), "beat");
         marked.set_in_point(Time::from_seconds(2)).unwrap();
 
@@ -88,7 +91,9 @@ mod tests {
             ))],
         };
         let mut placed = project.clone();
+
         let asset = placed.add_asset("/media/tone.flac".into(), info);
+
         placed.place_clip(asset, audio, Time::ZERO).unwrap();
         project.timeline.tracks[audio].muted = true;
 

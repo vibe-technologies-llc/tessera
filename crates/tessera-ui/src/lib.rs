@@ -150,6 +150,7 @@ pub fn use_state_directory(cx: &mut App) {
         tracing::warn!("no state directory, recent projects and autosave stay off");
         return;
     };
+
     cx.set_global(recent::RecentProjects::stored_in(
         state.join(recent::RECENT_FILE),
     ));
@@ -180,6 +181,7 @@ pub fn open_main_window(project: Project, cx: &mut App) -> gpui::Result<WindowHa
         let project = cx.new(|_| project);
         cx.new(|cx| {
             let mut workspace = Workspace::new(project, window, cx);
+
             workspace.offer_recovery(window, cx);
             workspace
         })
@@ -192,6 +194,7 @@ fn quit(_: &Quit, cx: &mut App) {
         .into_iter()
         .filter_map(|window| window.downcast())
         .collect();
+
     cx.spawn(async move |cx| {
         for workspace in workspaces {
             let Ok(confirming) = workspace.update(cx, |workspace, window, cx| {

@@ -4,7 +4,7 @@ use crate::project::Project;
 
 pub const HISTORY_DEPTH: usize = 256;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Command {
     ImportMedia,
     RemoveAsset,
@@ -95,7 +95,7 @@ impl fmt::Display for Command {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct Revision(u64);
 
 impl Revision {
@@ -141,6 +141,7 @@ impl History {
     ) -> Result<T, E> {
         let before = project.clone();
         let edited = edit(project);
+
         if edited.is_err() {
             *project = before;
         } else if *project != before {
@@ -162,6 +163,7 @@ impl History {
     pub fn undo(&mut self, project: &mut Project) -> Option<Command> {
         let entry = self.undo.pop_back()?;
         let undone = self.swap_in(entry, project);
+
         self.redo.push(undone);
         self.next_redo()
     }
@@ -169,6 +171,7 @@ impl History {
     pub fn redo(&mut self, project: &mut Project) -> Option<Command> {
         let entry = self.redo.pop()?;
         let redone = self.swap_in(entry, project);
+
         self.undo.push_back(redone);
         self.next_undo()
     }
@@ -207,7 +210,9 @@ impl History {
 
     fn swap_in(&mut self, entry: Entry, project: &mut Project) -> Entry {
         let swapped_out = std::mem::replace(project, entry.project);
+
         project.next_ids = project.next_ids.covering(swapped_out.next_ids);
+
         let revision = std::mem::replace(&mut self.current, entry.revision);
         Entry {
             command: entry.command,
@@ -243,8 +248,10 @@ mod tests {
     fn undo_and_redo_step_through_recorded_commands() {
         let mut history = History::default();
         let mut project = Project::new("test");
+
         add_track(&mut history, &mut project);
         add_track(&mut history, &mut project);
+
         assert_eq!(track_count(&project), 4);
         assert_eq!(history.undo(&mut project), Some(Command::AddTrack));
         assert_eq!(track_count(&project), 3);
@@ -373,7 +380,9 @@ mod tests {
         let mut project = Project::new("test");
 
         add_track(&mut history, &mut project);
+
         let written = history.revision();
+
         add_track(&mut history, &mut project);
         history.mark_saved(written);
 
@@ -388,9 +397,11 @@ mod tests {
     fn a_new_command_discards_the_redo_stack() {
         let mut history = History::default();
         let mut project = Project::new("test");
+
         add_track(&mut history, &mut project);
         history.undo(&mut project);
         add_track(&mut history, &mut project);
+
         assert_eq!(history.redo(&mut project), None);
         assert_eq!(track_count(&project), 3);
     }
@@ -403,11 +414,14 @@ mod tests {
             project.timeline.add_track(TrackKind::Audio);
             project.timeline.remove_track(99)
         });
+
         assert_eq!(failed, Err(EditError::UnknownTrack(99)));
         assert_eq!(project, Project::new("test"));
+
         let unchanged = history.apply(Command::SwapTracks, &mut project, |project| {
             project.timeline.swap_tracks(0, 0)
         });
+
         assert_eq!(unchanged, Ok(()));
         assert_eq!(history.undo(&mut project), None);
     }
@@ -416,10 +430,12 @@ mod tests {
     fn the_oldest_commands_fall_off_past_the_depth() {
         let mut history = History::default();
         let mut project = Project::new("test");
+
         for _ in 0..HISTORY_DEPTH + 2 {
             add_track(&mut history, &mut project);
         }
         while history.undo(&mut project).is_some() {}
+
         assert_eq!(track_count(&project), 4);
     }
 
@@ -472,15 +488,21 @@ mod tests {
         };
 
         let first = place(&mut history, &mut project);
+
         history.undo(&mut project);
+
         let second = place(&mut history, &mut project);
         let tail = split(&mut history, &mut project, second, 1).unwrap();
+
         history.undo(&mut project);
         history.undo(&mut project);
         history.redo(&mut project);
+
         let retail = split(&mut history, &mut project, second, 2).unwrap();
         let imported = import(&mut history, &mut project).unwrap();
+
         history.undo(&mut project);
+
         let reimported = import(&mut history, &mut project).unwrap();
 
         assert_ne!(first, second);
@@ -555,9 +577,11 @@ mod tests {
     fn snapshots_share_the_assets_and_tracks_an_edit_leaves_alone() {
         let mut history = History::default();
         let mut project = clip_project();
+
         let asset = project.assets[0].id;
         let upper = project.timeline.add_track(TrackKind::Video);
         let lower_clip = project.place_clip(asset, 0, Time::ZERO).unwrap().id;
+
         project.place_clip(asset, upper, Time::ZERO).unwrap();
 
         history
@@ -567,6 +591,7 @@ mod tests {
             .unwrap();
 
         let snapshot = &history.undo.back().unwrap().project;
+
         assert!(std::sync::Arc::ptr_eq(&snapshot.assets, &project.assets));
         assert_eq!(
             snapshot.timeline.tracks[upper].clips().as_ptr(),

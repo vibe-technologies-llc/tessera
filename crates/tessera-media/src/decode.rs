@@ -142,6 +142,7 @@ impl VideoDecoder {
             path: path.clone(),
             source,
         })?;
+
         let stream =
             stream_of_kind(&input, stream, media::Type::Video).ok_or_else(|| Error::NoVideo {
                 path: path.clone(),
@@ -151,6 +152,7 @@ impl VideoDecoder {
         let time_base = TimeBase::of(&stream, &path)?;
         let start = stream_start(&input, &stream);
         let shape = Shape::of(&input, &stream);
+
         let (decoder, hw_accel) =
             open_decoder(&stream, hw_accels, thread_count).map_err(|source| Error::Stream {
                 index: stream_index,
@@ -204,6 +206,7 @@ impl VideoDecoder {
 
     pub fn frame_at(&mut self, time: Time) -> Result<Arc<VideoFrame>, Error> {
         let target = self.stream_ts(time);
+
         if let Some(cached) = self.cache.get(target) {
             return Ok(cached);
         }
@@ -215,6 +218,7 @@ impl VideoDecoder {
             self.seek(target)?;
         }
         self.decode_with_fallback(target)?;
+
         let pts = |frame: &frame::Video| frame.timestamp();
         let (frame, span) = match (&self.current, &self.ahead) {
             (Some(current), Some(ahead)) => (current, pts(current).zip(pts(ahead))),
@@ -229,10 +233,12 @@ impl VideoDecoder {
                 });
             }
         };
+
         let frame_time = self
             .time_base
             .to_time(pts(frame).unwrap_or(self.start) - self.start);
         let converted = Arc::new(self.converter.convert(frame, frame_time)?);
+
         if let Some((start, end)) = span {
             self.cache.insert(start..end, converted.clone());
         }
@@ -264,8 +270,10 @@ impl VideoDecoder {
             .input
             .stream(self.stream_index)
             .ok_or_else(|| stream_error(ffmpeg_next::Error::StreamNotFound))?;
+
         let (decoder, hw_accel) =
             open_decoder(&stream, &[], self.thread_count).map_err(stream_error)?;
+
         self.decoder = decoder;
         self.hw_accel = hw_accel;
         Ok(())
@@ -281,6 +289,7 @@ impl VideoDecoder {
         let Some(position) = self.position() else {
             return true;
         };
+
         if target < position {
             return current.is_some();
         }
@@ -300,6 +309,7 @@ impl VideoDecoder {
         let stream = self.input.stream(self.stream_index)?;
         let entries = unsafe { avformat_index_get_entries_count(stream.as_ptr()) };
         let last = entries.checked_sub(1).filter(|last| *last >= 0)?;
+
         let entry = unsafe { avformat_index_get_entry(stream.as_ptr().cast_mut(), last).as_ref() };
         entry.map(|entry| entry.timestamp)
     }
@@ -319,6 +329,7 @@ impl VideoDecoder {
 
     fn seek(&mut self, target: i64) -> Result<(), Error> {
         let seek_ts = target.rescale(self.time_base.rational(), rescale::TIME_BASE);
+
         seek_or_rewind(&mut self.input, &self.path, seek_ts)?;
         self.decoder.flush();
         self.current = None;
@@ -358,11 +369,14 @@ impl VideoDecoder {
         let Some(pts) = frame.timestamp() else {
             return Ok(());
         };
+
         if self.run_from.is_none_or(|from| pts < from) || pts >= next {
             return Ok(());
         }
+
         let time = self.time_base.to_time(pts - self.start);
         let converted = self.converter.convert(frame, time)?;
+
         self.cache.insert(pts..next, Arc::new(converted));
         Ok(())
     }
@@ -371,6 +385,7 @@ impl VideoDecoder {
         if let Some(ahead) = self.ahead.take() {
             return Ok(Some(ahead));
         }
+
         let mut frame = frame::Video::empty();
         loop {
             match self.decoder.receive_frame(&mut frame) {
@@ -432,6 +447,7 @@ pub(crate) fn seek_or_rewind(
     let Err(refused) = input.seek(seek_ts, ..seek_ts) else {
         return Ok(());
     };
+
     tracing::debug!(path = %path.display(), %refused, "the input cannot seek, reading it again from the start");
     *input = format::input(path).map_err(|source| Error::Seek {
         path: path.to_owned(),
@@ -475,9 +491,12 @@ fn open_decoder(
 ) -> Result<(decoder::Video, Option<HwAccel>), ffmpeg_next::Error> {
     let attempt = |accels: &[HwAccel]| {
         let mut context = codec::Context::from_parameters(stream.parameters())?;
+
         let codec = decoder::find(context.id()).ok_or(ffmpeg_next::Error::DecoderNotFound)?;
         let hw_accel = hw::attach_device(&mut context, codec, accels, HELD_FRAMES);
+
         set_threads(&mut context, thread_count);
+
         let opened = context
             .decoder()
             .open_as(codec)
@@ -519,6 +538,7 @@ impl Converter {
             frame
         };
         let stretched = self.shape.stretched_width(frame.width());
+
         let (width, height) = fitted_size(
             stretched,
             frame.height(),
@@ -535,6 +555,7 @@ impl Converter {
             None => frame,
         };
         let source = Source::new(frame.format(), frame.width(), frame.height(), matrix, range);
+
         let scaler = match self.scaler.take() {
             Some(scaler) if scaler.source == source => scaler,
             _ => Scaler::new(source, width, height).map_err(|source| Error::Decode { source })?,
@@ -542,9 +563,11 @@ impl Converter {
         let Scaler {
             context, scaled, ..
         } = self.scaler.insert(scaler);
+
         context
             .run(frame, scaled)
             .map_err(|source| Error::Decode { source })?;
+
         let (width, height, bgra) = turned(
             scaled.width(),
             scaled.height(),
@@ -592,6 +615,7 @@ impl Scaler {
                 | scaling::Flags::FULL_CHR_H_INP
                 | scaling::Flags::ACCURATE_RND,
         )?;
+
         let applied = unsafe {
             let coefficients = sws_getCoefficients(source.matrix);
             sws_setColorspaceDetails(
@@ -605,6 +629,7 @@ impl Scaler {
                 UNIT_SATURATION,
             )
         };
+
         if applied < 0 {
             return Err(ffmpeg_next::Error::from(applied));
         }
@@ -639,17 +664,22 @@ impl Field {
 
     fn view(self, frame: &frame::Video) -> Result<frame::Video, ffmpeg_next::Error> {
         let mut field = frame::Video::empty();
+
         let referenced = unsafe { av_frame_ref(field.as_mut_ptr(), frame.as_ptr()) };
+
         if referenced < 0 {
             return Err(ffmpeg_next::Error::from(referenced));
         }
         unsafe {
             let raw = field.as_mut_ptr();
+
             for plane in 0..(*raw).data.len() {
                 if (*raw).data[plane].is_null() {
                     break;
                 }
+
                 let stride = (*raw).linesize[plane];
+
                 if self == Self::Bottom {
                     (*raw).data[plane] = (*raw).data[plane].offset(stride as isize);
                 }
@@ -685,6 +715,7 @@ fn is_full_range_format(format: Pixel) -> bool {
 fn set_threads(context: &mut codec::Context, thread_count: c_int) {
     unsafe {
         let context = context.as_mut_ptr();
+
         (*context).thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
         (*context).thread_count = thread_count;
     }
@@ -693,7 +724,9 @@ fn set_threads(context: &mut codec::Context, thread_count: c_int) {
 fn packed_rows(frame: &frame::Video) -> Vec<u8> {
     let row_len = frame.width() as usize * BYTES_PER_PIXEL;
     let height = frame.height() as usize;
+
     let mut packed = Vec::with_capacity(row_len * height);
+
     for row in frame.data(0).chunks(frame.stride(0)).take(height) {
         packed.extend_from_slice(&row[..row_len]);
     }
@@ -704,17 +737,20 @@ fn turned(width: u32, height: u32, bgra: Vec<u8>, rotation: Rotation) -> (u32, u
     if rotation == Rotation::Upright {
         return (width, height, bgra);
     }
+
     let (width, height) = (width as usize, height as usize);
     let pixel = |x: usize, y: usize| {
         let at = (y * width + x) * BYTES_PER_PIXEL;
         &bgra[at..at + BYTES_PER_PIXEL]
     };
+
     let (turned_width, turned_height) = if rotation.swaps_sides() {
         (height, width)
     } else {
         (width, height)
     };
     let mut turned = Vec::with_capacity(bgra.len());
+
     for y in 0..turned_height {
         for x in 0..turned_width {
             let (source_x, source_y) = match rotation {
@@ -723,6 +759,7 @@ fn turned(width: u32, height: u32, bgra: Vec<u8>, rotation: Rotation) -> (u32, u
                 Rotation::UpsideDown => (width - 1 - x, height - 1 - y),
                 Rotation::Counterclockwise => (width - 1 - y, x),
             };
+
             turned.extend_from_slice(pixel(source_x, source_y));
         }
     }
@@ -733,11 +770,14 @@ fn fitted_size(width: u32, height: u32, bounds: Option<(u32, u32)>) -> (u32, u32
     let Some((max_width, max_height)) = bounds else {
         return (width, height);
     };
+
     if width <= max_width && height <= max_height {
         return (width, height);
     }
+
     let (width, height) = (u64::from(width), u64::from(height));
     let (max_width, max_height) = (u64::from(max_width), u64::from(max_height));
+
     let fitted = if width * max_height > height * max_width {
         (max_width, height * max_width / width)
     } else {
@@ -802,6 +842,7 @@ mod tests {
     #[test]
     fn decoder_moves_between_threads() {
         fn assert_send<T: Send>() {}
+
         assert_send::<VideoDecoder>();
     }
 
@@ -812,6 +853,7 @@ mod tests {
     fn assert_shows(frame: &VideoFrame, index: i64) {
         let expected = i32::from(fixture::expected_grey(index));
         let actual = i32::from(frame.bgra[0]);
+
         assert!(
             (actual - expected).abs() <= 4,
             "expected frame {index} (grey {expected}), got grey {actual}"
@@ -826,6 +868,7 @@ mod tests {
             let frame = decoder
                 .frame_at(middle_of_frame(fixture::FRAME_RATE, index))
                 .unwrap();
+
             assert_eq!(
                 (frame.width, frame.height),
                 (fixture::WIDTH, fixture::HEIGHT)
@@ -835,6 +878,7 @@ mod tests {
                 (fixture::WIDTH * fixture::HEIGHT * 4) as usize
             );
             assert_eq!(frame.time, fixture::FRAME_RATE.frame_to_time(index));
+
             assert_shows(&frame, index);
         }
     }
@@ -850,7 +894,9 @@ mod tests {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
                 .unwrap();
+
             assert_eq!(frame.time, fixture::FRAME_RATE.frame_to_time(index));
+
             assert_shows(&frame, index);
         }
     }
@@ -864,11 +910,13 @@ mod tests {
             .cache_capacity(0);
 
         let time_base = decoder.time_base.rational();
+
         assert_eq!(time_base, Rational::new(1, 1000));
 
         let forward = 0..fixture::FRAME_COUNT;
         for index in forward.clone().chain(forward.rev()) {
             let frame = decoder.frame_at(rate.frame_to_time(index)).unwrap();
+
             assert_shows(&frame, index);
         }
     }
@@ -896,10 +944,13 @@ mod tests {
         let ts = |decoder: &VideoDecoder, index| {
             decoder.stream_ts(middle_of_frame(fixture::FRAME_RATE, index))
         };
+
         assert!(decoder.needs_seek(ts(&decoder, 0)));
+
         decoder
             .frame_at(middle_of_frame(fixture::FRAME_RATE, 7))
             .unwrap();
+
         assert!(!decoder.needs_seek(ts(&decoder, 7)));
         assert!(!decoder.needs_seek(ts(&decoder, 9)));
         assert!(decoder.needs_seek(ts(&decoder, 6)));
@@ -911,12 +962,15 @@ mod tests {
     fn repeated_requests_within_a_frame_hit_the_cache() {
         let fixture = Fixture::generate("cache_hits");
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::VIDEO_STREAM).unwrap();
+
         let first = decoder
             .frame_at(fixture::FRAME_RATE.frame_to_time(4))
             .unwrap();
+
         decoder
             .frame_at(fixture::FRAME_RATE.frame_to_time(12))
             .unwrap();
+
         let middle = middle_of_frame(fixture::FRAME_RATE, 4);
 
         assert!(decoder.is_cached(middle));
@@ -933,7 +987,9 @@ mod tests {
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::VIDEO_STREAM).unwrap();
         let last = fixture::FRAME_COUNT - 1;
         let frame = decoder.frame_at(Time::from_seconds(60)).unwrap();
+
         assert_eq!(frame.time, fixture::FRAME_RATE.frame_to_time(last));
+
         assert_shows(&frame, last);
     }
 
@@ -942,13 +998,17 @@ mod tests {
         let fixture = Fixture::generate("software_only");
         let mut decoder =
             VideoDecoder::open_with(fixture.path(), fixture::VIDEO_STREAM, &[]).unwrap();
+
         assert_eq!(decoder.hw_accel(), None);
+
         for index in [0, 9, 4] {
             let frame = decoder
                 .frame_at(middle_of_frame(fixture::FRAME_RATE, index))
                 .unwrap();
+
             assert_shows(&frame, index);
         }
+
         assert_eq!(decoder.hw_accel(), None);
     }
 
@@ -960,14 +1020,17 @@ mod tests {
         let mut software =
             VideoDecoder::open_with(fixture.path(), fixture::VIDEO_STREAM, &[]).unwrap();
         let mut preferred = VideoDecoder::open(fixture.path(), fixture::VIDEO_STREAM).unwrap();
+
         for index in [0, 7, 3, 12, 19, 11, 5] {
             let time = middle_of_frame(fixture::FRAME_RATE, index);
             let expected = software.frame_at(time).unwrap();
             let actual = preferred.frame_at(time).unwrap();
+
             assert_eq!(
                 (actual.width, actual.height, actual.time),
                 (expected.width, expected.height, expected.time)
             );
+
             assert_shows(&expected, index);
             assert_shows(&actual, index);
         }
@@ -989,7 +1052,9 @@ mod tests {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
                 .unwrap();
+
             assert_eq!(frame.time, fixture::FRAME_RATE.frame_to_time(index));
+
             assert_shows(&frame, index);
         }
     }
@@ -1000,7 +1065,9 @@ mod tests {
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::VIDEO_STREAM)
             .unwrap()
             .fit_within(16, 16);
+
         let frame = decoder.frame_at(Time::ZERO).unwrap();
+
         assert_eq!((frame.width, frame.height), (16, 12));
         assert_eq!(frame.bgra.len(), 16 * 12 * 4);
     }
@@ -1015,16 +1082,19 @@ mod tests {
         range: color::Range,
     ) -> [u8; 3] {
         let mut frame = frame::Video::new(Pixel::YUV444P, width, height);
+
         for (plane, value) in ycbcr.into_iter().enumerate() {
             frame.data_mut(plane).fill(value);
         }
         frame.set_color_space(space);
         frame.set_color_range(range);
+
         let mut converter = Converter {
             bounds: None,
             shape: Shape::default(),
             scaler: None,
         };
+
         let converted = converter.convert(&frame, Time::ZERO).unwrap();
         let [blue, green, red, _] = converted.bgra[..4].try_into().unwrap();
         [red, green, blue]
@@ -1035,30 +1105,43 @@ mod tests {
             .iter()
             .zip(expected)
             .all(|(&actual, expected)| actual.abs_diff(expected) <= 3);
+
         assert!(near, "expected about {expected:?}, got {actual:?}");
     }
 
     #[test]
     fn yuv_converts_with_the_tagged_matrix() {
         crate::init().unwrap();
+
         let small = (16, 16);
         let limited = color::Range::MPEG;
+
         let red = converted_rgb(BT709_RED, small, color::Space::BT709, limited);
+
         assert_near(red, [255, 0, 0]);
+
         let misread = converted_rgb(BT709_RED, small, color::Space::BT470BG, limited);
+
         assert!(misread[0] < 240, "{misread:?}");
+
         let bt2020 = converted_rgb(BT709_RED, small, color::Space::BT2020NCL, limited);
+
         assert_ne!(bt2020, red);
     }
 
     #[test]
     fn untagged_yuv_is_read_as_bt709_from_high_definition_up() {
         crate::init().unwrap();
+
         let untagged = color::Space::Unspecified;
         let limited = color::Range::Unspecified;
+
         let hd = converted_rgb(BT709_RED, (1280, 720), untagged, limited);
+
         assert_near(hd, [255, 0, 0]);
+
         let sd = converted_rgb(BT709_RED, (720, 576), untagged, limited);
+
         assert_eq!(
             sd,
             converted_rgb(BT709_RED, (16, 16), color::Space::BT470BG, limited)
@@ -1068,6 +1151,7 @@ mod tests {
     #[test]
     fn full_range_yuv_keeps_its_levels() {
         crate::init().unwrap();
+
         let small = (16, 16);
         let limited = converted_rgb(
             LIMITED_BLACK,
@@ -1075,32 +1159,41 @@ mod tests {
             color::Space::BT709,
             color::Range::MPEG,
         );
+
         assert_near(limited, [0, 0, 0]);
+
         let full = converted_rgb(
             LIMITED_BLACK,
             small,
             color::Space::BT709,
             color::Range::JPEG,
         );
+
         assert_near(full, [16, 16, 16]);
     }
 
     #[test]
     fn rgb_sources_convert_without_a_matrix() {
         crate::init().unwrap();
+
         let mut frame = frame::Video::new(Pixel::RGB24, 16, 16);
+
         let stride = frame.stride(0);
+
         for row in frame.data_mut(0).chunks_mut(stride) {
             for pixel in row[..16 * 3].chunks_mut(3) {
                 pixel.copy_from_slice(&[200, 100, 50]);
             }
         }
+
         let mut converter = Converter {
             bounds: None,
             shape: Shape::default(),
             scaler: None,
         };
+
         let converted = converter.convert(&frame, Time::ZERO).unwrap();
+
         assert_eq!(converted.bgra[..4], [50, 100, 200, 255]);
     }
 
@@ -1144,6 +1237,7 @@ mod tests {
             .arg(&plain)
             .status()
             .is_ok_and(|status| status.success());
+
         let tagged = encoded
             && std::process::Command::new("ffmpeg")
                 .args(["-loglevel", "error", "-y"])
@@ -1153,6 +1247,7 @@ mod tests {
                 .arg(&path)
                 .status()
                 .is_ok_and(|status| status.success());
+
         std::fs::remove_file(&plain).ok();
         crate::init().unwrap();
         tagged.then_some(path)
@@ -1174,7 +1269,9 @@ mod tests {
             let fitted = decoder.fit_within(24, 24).frame_at(Time::ZERO)?;
             Ok((whole, fitted))
         });
+
         std::fs::remove_file(&path).ok();
+
         let (whole, fitted) = decoded.unwrap();
 
         assert_eq!((whole.width, whole.height), (48, 64));
@@ -1191,7 +1288,9 @@ mod tests {
 
         let frame =
             VideoDecoder::open(&path, 0).and_then(|mut decoder| decoder.frame_at(Time::ZERO));
+
         std::fs::remove_file(&path).ok();
+
         let frame = frame.unwrap();
 
         assert_eq!((frame.width, frame.height), (128, 48));
@@ -1210,7 +1309,9 @@ mod tests {
     fn stream_timestamps_round_trip() {
         let time_base = TimeBase::new(Rational::new(1, 90_000)).unwrap();
         let time = FrameRate::NTSC_30.frame_to_time(1234);
+
         let ts = time_base.to_ts(time);
+
         assert_eq!(ts, 1234 * 3003);
         assert_eq!(time_base.to_time(ts), time);
         assert_eq!(time_base.rational(), Rational::new(1, 90_000));
@@ -1242,6 +1343,7 @@ mod tests {
     fn stream_timestamps_saturate() {
         let time_base = TimeBase::new(Rational::new(1, i32::MAX)).unwrap();
         let coarse = TimeBase::new(Rational::new(i32::MAX, 1)).unwrap();
+
         assert_eq!(time_base.to_ts(Time::MAX), i64::MAX);
         assert_eq!(time_base.to_ts(Time::MIN), i64::MIN);
         assert_eq!(coarse.to_time(i64::MAX), Time::MAX);
@@ -1270,9 +1372,11 @@ mod tests {
     #[test]
     fn missing_file_is_an_open_error() {
         crate::init().unwrap();
+
         let error = VideoDecoder::open("/nonexistent/tessera/clip.mkv", 0)
             .err()
             .unwrap();
+
         assert!(matches!(error, Error::Open { .. }), "{error}");
     }
 
@@ -1301,6 +1405,7 @@ mod tests {
 
         assert_shows(&first, 0);
         assert_shows(&second, 0);
+
         assert_eq!(decoder.seeks(), 1);
     }
 
@@ -1339,7 +1444,9 @@ mod tests {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
                 .unwrap();
+
             assert_eq!(frame.time, fixture::FRAME_RATE.frame_to_time(index));
+
             assert_shows(&frame, index);
         }
     }
@@ -1350,6 +1457,7 @@ mod tests {
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::STILL_STREAM).unwrap();
         for time in [Time::ZERO, Time::from_seconds(5), Time::from_seconds(-1)] {
             let frame = decoder.frame_at(time).unwrap();
+
             assert_eq!(
                 (frame.width, frame.height),
                 (fixture::WIDTH, fixture::HEIGHT)
@@ -1370,10 +1478,12 @@ mod tests {
 
         decoder.frame_at(at(14)).unwrap();
         decoder.frame_at(at(13)).unwrap();
+
         let seeks = decoder.seeks();
 
         for index in [12, 11, 10] {
             assert!(decoder.is_cached(at(index)), "frame {index}");
+
             assert_shows(&decoder.frame_at(at(index)).unwrap(), index);
         }
 
@@ -1404,13 +1514,17 @@ mod tests {
 
     fn striped_rows(top_first: bool) -> frame::Video {
         let mut frame = frame::Video::new(Pixel::YUV420P, 16, 16);
+
         let stride = frame.stride(0);
+
         for (row, line) in frame.data_mut(0).chunks_mut(stride).enumerate() {
             line.fill(if row % 2 == 0 { 200 } else { 40 });
         }
         frame.data_mut(1).fill(128);
         frame.data_mut(2).fill(128);
+
         let mut flags = AV_FRAME_FLAG_INTERLACED;
+
         if top_first {
             flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
         }
@@ -1421,6 +1535,7 @@ mod tests {
     #[test]
     fn interlaced_frames_show_their_first_field_at_full_height() {
         crate::init().unwrap();
+
         let rows = |frame: &VideoFrame| -> Vec<u8> {
             (0..frame.height).map(|y| brightness(frame, 3, y)).collect()
         };
@@ -1444,7 +1559,9 @@ mod tests {
     #[test]
     fn chroma_is_interpolated_between_samples() {
         crate::init().unwrap();
+
         let mut frame = frame::Video::new(Pixel::YUV420P, 16, 16);
+
         frame.data_mut(0).fill(81);
         for (plane, [left, right]) in [(1, [90, 240]), (2, [240, 110])] {
             let stride = frame.stride(plane);
@@ -1459,6 +1576,7 @@ mod tests {
         let converted = converted(&frame);
 
         let red = |x: u32| converted.bgra[(x * 4 + 2) as usize];
+
         assert!(red(0) > red(7), "{} {}", red(0), red(7));
         assert!(red(7) > red(9), "{} {}", red(7), red(9));
     }

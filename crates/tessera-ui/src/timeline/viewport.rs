@@ -25,6 +25,7 @@ impl Viewport {
         if duration <= Time::ZERO || width <= px(0.) {
             return Self::default();
         }
+
         let pixels_per_second = f32::from(width) / duration.as_seconds_f64() as f32;
         Self {
             pixels_per_second: pixels_per_second
@@ -113,6 +114,7 @@ mod tests {
     fn offsets_and_times_convert_both_ways_from_the_left_edge() {
         let viewport = at(10);
         let time = Time::from_seconds(13);
+
         assert_eq!(viewport.x_at(time), px(3. * DEFAULT_PIXELS_PER_SECOND));
         assert_eq!(viewport.time_at(viewport.x_at(time)), time);
         assert_eq!(
@@ -129,6 +131,7 @@ mod tests {
     fn scrolling_stays_between_zero_and_the_limit() {
         let viewport = at(10);
         let one_second = px(DEFAULT_PIXELS_PER_SECOND);
+
         assert_eq!(
             viewport.scrolled_by(one_second * 2., LIMIT).start(),
             Time::from_seconds(12)
@@ -156,16 +159,21 @@ mod tests {
     fn zooming_keeps_the_time_under_the_anchor() {
         let viewport = at(10);
         let anchor = px(240.);
+
         let zoomed = viewport.zoomed(2., anchor, LIMIT);
+
         assert_eq!(zoomed.pixels_per_second(), DEFAULT_PIXELS_PER_SECOND * 2.);
         assert_eq!(zoomed.time_at(anchor), viewport.time_at(anchor));
+
         let unzoomed = zoomed.zoomed(0.5, anchor, LIMIT);
+
         assert_eq!(unzoomed, viewport);
     }
 
     #[test]
     fn zoom_is_bounded() {
         let viewport = Viewport::default();
+
         assert_eq!(
             viewport.zoomed(1e9, px(0.), LIMIT).pixels_per_second(),
             MAX_PIXELS_PER_SECOND
@@ -174,13 +182,16 @@ mod tests {
             viewport.zoomed(1e-9, px(0.), LIMIT).pixels_per_second(),
             MIN_PIXELS_PER_SECOND
         );
+
         let zoomed_out = at(10).zoomed(0.1, px(480.), LIMIT);
+
         assert_eq!(zoomed_out.start(), Time::ZERO);
     }
 
     #[test]
     fn fitting_shows_the_whole_duration() {
         let fitted = Viewport::fitting(Time::from_seconds(20), px(960.));
+
         assert_eq!(fitted.start(), Time::ZERO);
         assert_eq!(fitted.pixels_per_second(), 48.);
         assert_eq!(Viewport::fitting(Time::ZERO, px(960.)), Viewport::default());
@@ -195,13 +206,20 @@ mod tests {
         let viewport = at(10);
         let width = px(10. * DEFAULT_PIXELS_PER_SECOND);
         let inside = Time::from_seconds(15);
+
         assert_eq!(viewport.following(inside, width, LIMIT), viewport);
+
         let past = Time::from_seconds(20);
+
         assert_eq!(viewport.following(past, width, LIMIT).start(), past);
+
         let before = Time::from_seconds(8);
         let paged_back = viewport.following(before, width, LIMIT);
+
         assert_eq!(paged_back.start(), Time::ZERO);
+
         let later = at(40).following(Time::from_seconds(35), width, LIMIT);
+
         assert_eq!(later.start(), Time::from_seconds(25));
     }
 }

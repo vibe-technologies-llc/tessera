@@ -70,6 +70,7 @@ impl RecentProjects {
 
 fn parse(text: &str) -> Vec<PathBuf> {
     let mut recent = RecentProjects::default();
+
     for line in text.lines().rev().filter(|line| !line.trim().is_empty()) {
         recent.remember(PathBuf::from(line));
     }
@@ -79,14 +80,17 @@ fn parse(text: &str) -> Vec<PathBuf> {
 pub fn update(cx: &mut App, change: impl FnOnce(&mut RecentProjects)) {
     let recent = cx.default_global::<RecentProjects>();
     let before = recent.paths.clone();
+
     change(recent);
     if recent.paths == before {
         return;
     }
+
     let Some(file) = recent.file.clone() else {
         return;
     };
     let contents = recent.contents();
+
     cx.background_spawn(async move {
         if let Err(error) = write(&file, &contents) {
             tracing::warn!(file = %file.display(), %error, "cannot store the recent projects");
@@ -125,6 +129,7 @@ impl Focusable for RecentProjectsDialog {
 impl RecentProjectsDialog {
     pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
+
         window.focus(&focus_handle, cx);
         Self {
             paths,
@@ -137,6 +142,7 @@ impl RecentProjectsDialog {
         let Some(last) = self.paths.len().checked_sub(1) else {
             return;
         };
+
         self.selected = self.selected.saturating_add_signed(step).min(last);
         cx.notify();
     }
@@ -260,6 +266,7 @@ mod tests {
         );
 
         let mut recent = RecentProjects::default();
+
         recent.remember("/a.tessera".into());
         recent.remember("/b.tessera".into());
 
@@ -269,28 +276,35 @@ mod tests {
     #[test]
     fn the_list_is_stored_in_its_file_and_read_back() {
         let directory = std::env::temp_dir().join(format!("tessera-recent-{}", std::process::id()));
+
         fs::remove_dir_all(&directory).ok();
+
         let file = directory.join("nested").join(RECENT_FILE);
 
         assert!(RecentProjects::stored_in(file.clone()).paths().is_empty());
 
         let mut recent = RecentProjects::stored_in(file.clone());
+
         recent.remember("/a.tessera".into());
         write(&file, &recent.contents()).unwrap();
 
         assert_eq!(RecentProjects::stored_in(file).paths(), recent.paths());
+
         fs::remove_dir_all(&directory).ok();
     }
 
     #[gpui::test]
     fn arrow_keys_pick_a_project_and_enter_opens_it(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let paths: Vec<PathBuf> = vec!["/a.tessera".into(), "/b.tessera".into()];
         let (dialog, cx) =
             cx.add_window_view(|window, cx| RecentProjectsDialog::new(paths.clone(), window, cx));
         let events = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+
         cx.update(|_, cx| {
             let events = events.clone();
+
             cx.subscribe(&dialog, move |_, event: &RecentDialogEvent, _| {
                 events.borrow_mut().push(event.clone());
             })

@@ -16,7 +16,7 @@ use ffmpeg_next::{
 
 pub const PREFERRED_HW_ACCELS: &[HwAccel] = &[HwAccel::Vaapi, HwAccel::Vulkan];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum HwAccel {
     Vaapi,
     Vulkan,
@@ -84,6 +84,7 @@ pub(crate) fn device_reference(accel: HwAccel) -> Option<*mut AVBufferRef> {
     let mut devices = DEVICES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
+
     let index = match devices.iter().position(|(known, _)| *known == accel) {
         Some(index) => index,
         None => {
@@ -91,11 +92,13 @@ pub(crate) fn device_reference(accel: HwAccel) -> Option<*mut AVBufferRef> {
             devices.len() - 1
         }
     };
+
     if let Device::Failed(failed_at) = devices[index].1
         && retry_due(failed_at, Instant::now())
     {
         devices[index].1 = created_device(accel);
     }
+
     let Device::Ready(SharedDevice(device)) = &devices[index].1 else {
         return None;
     };
@@ -105,6 +108,7 @@ pub(crate) fn device_reference(accel: HwAccel) -> Option<*mut AVBufferRef> {
 
 fn create_device(accel: HwAccel) -> Option<SharedDevice> {
     let mut device = ptr::null_mut();
+
     let created = unsafe {
         av_hwdevice_ctx_create(
             &mut device,
@@ -137,8 +141,10 @@ pub(crate) fn attach_device(
         .filter(|&accel| decodes_with(codec, accel))
         .find_map(|accel| {
             let device = device_reference(accel)?;
+
             unsafe {
                 let context = context.as_mut_ptr();
+
                 (*context).hw_device_ctx = device;
                 (*context).extra_hw_frames = held_frames;
             }
@@ -168,7 +174,9 @@ mod tests {
     fn iteration_terminates_without_duplicates() {
         let accels = available_hw_accels();
         let mut unique = accels.clone();
+
         unique.dedup();
+
         assert_eq!(accels, unique);
     }
 
@@ -198,8 +206,10 @@ mod tests {
     #[test]
     fn codecs_without_hardware_configs_attach_nothing() {
         crate::init().unwrap();
+
         let codec = decoder::find(codec::Id::PCM_S16LE).unwrap();
         let mut context = codec::Context::new_with_codec(codec);
+
         assert_eq!(
             attach_device(&mut context, codec, PREFERRED_HW_ACCELS, 0),
             None

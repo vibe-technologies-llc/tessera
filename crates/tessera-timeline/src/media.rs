@@ -119,7 +119,7 @@ impl AudioStream {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub enum Rotation {
     #[default]
     Upright,
@@ -161,7 +161,7 @@ impl Rotation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct PixelAspect {
     numerator: NonZeroU32,
     denominator: NonZeroU32,
@@ -175,6 +175,7 @@ impl PixelAspect {
 
     pub fn new(numerator: u32, denominator: u32) -> Option<Self> {
         let (numerator, denominator) = (NonZeroU32::new(numerator)?, NonZeroU32::new(denominator)?);
+
         let divisor = gcd(numerator.get(), denominator.get());
         Some(Self {
             numerator: NonZeroU32::new(numerator.get() / divisor)?,
@@ -197,6 +198,7 @@ impl PixelAspect {
     pub fn stretched_width(self, width: NonZeroU32) -> NonZeroU32 {
         let numerator = u64::from(self.numerator.get());
         let denominator = u64::from(self.denominator.get());
+
         let stretched = (u64::from(width.get()) * numerator + denominator / 2) / denominator;
         NonZeroU32::new(u32::try_from(stretched).unwrap_or(u32::MAX)).unwrap_or(NonZeroU32::MIN)
     }
@@ -245,6 +247,7 @@ mod tests {
         };
         let video: Vec<_> = info.video().map(|video| video.index).collect();
         let audio: Vec<_> = info.audio().map(|audio| audio.index).collect();
+
         assert_eq!(video, [1]);
         assert_eq!(audio, [0]);
     }

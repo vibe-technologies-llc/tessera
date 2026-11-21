@@ -42,7 +42,9 @@ impl ExportDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus_handle = cx.focus_handle();
+
         window.focus(&focus_handle, cx);
+
         let span = if Span::InToOut.range(&project).is_some() {
             Span::InToOut
         } else {
@@ -219,8 +221,10 @@ mod tests {
         cx: &mut gpui::VisualTestContext,
     ) -> Rc<RefCell<Vec<ExportDialogEvent>>> {
         let events = Rc::new(RefCell::new(Vec::new()));
+
         cx.update(|_, cx| {
             let events = events.clone();
+
             cx.subscribe(dialog, move |_, event: &ExportDialogEvent, _| {
                 events.borrow_mut().push(*event);
             })
@@ -232,12 +236,16 @@ mod tests {
     #[gpui::test]
     fn arrow_keys_pick_a_format_and_enter_exports_the_marked_range(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let mut project = Project::new("export");
+
         project.set_in_point(Time::from_seconds(1)).unwrap();
         project.set_out_point(Time::from_seconds(3)).unwrap();
+
         let (dialog, cx) = cx.add_window_view(|window, cx| {
             ExportDialog::new(project, Preset::default(), window, cx)
         });
+
         let events = events(&dialog, cx);
 
         cx.simulate_keystrokes("down down enter escape");
@@ -257,9 +265,11 @@ mod tests {
     #[gpui::test]
     fn an_empty_timeline_cannot_be_exported(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let (dialog, cx) = cx.add_window_view(|window, cx| {
             ExportDialog::new(Project::new("empty"), Preset::default(), window, cx)
         });
+
         let events = events(&dialog, cx);
 
         cx.simulate_keystrokes("enter");

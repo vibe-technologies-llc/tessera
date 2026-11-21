@@ -278,9 +278,11 @@ impl Marquee {
         let (top, bottom) = self.content_ys();
         let mut row_top = px(0.);
         let mut enclosed = self.base.clone();
+
         for index in display_order(&timeline.tracks) {
             let track = &timeline.tracks[index];
             let row_bottom = row_top + px(row_height(track.height));
+
             if row_top < bottom.max(top + px(1.)) && row_bottom > top {
                 enclosed.extend(
                     track
@@ -314,6 +316,7 @@ struct Rename {
 impl TimelinePanel {
     pub fn new(editor: ProjectEditor, playhead: Entity<Playhead>, cx: &mut Context<Self>) -> Self {
         let project = editor.project().clone();
+
         cx.observe(&project, |panel, _, cx| panel.project_changed(cx))
             .detach();
         cx.observe(&playhead, |panel, _, cx| {
@@ -348,6 +351,7 @@ impl TimelinePanel {
 
     fn project_changed(&mut self, cx: &mut Context<Self>) {
         let project = self.project.read(cx);
+
         self.selection.retain(|id| project.find_clip(*id).is_some());
         self.viewport = self.viewport.clamped(self.scroll_limit(cx));
         cx.notify();
@@ -388,8 +392,10 @@ impl TimelinePanel {
         let Some(current) = current.cloned() else {
             return;
         };
+
         let field = cx.new(|cx| TextField::new(current, placeholder, cx));
         let focus_handle = field.read(cx).focus_handle().clone();
+
         let subscriptions = [
             cx.subscribe_in(&field, window, |panel, _, event, window, cx| match event {
                 TextFieldEvent::Changed(_) => {}
@@ -402,6 +408,7 @@ impl TimelinePanel {
                 panel.finish_rename(None, window, cx);
             }),
         ];
+
         field.update(cx, |field, cx| field.focus(window, cx));
         self.renaming = Some(Rename {
             target,
@@ -415,6 +422,7 @@ impl TimelinePanel {
         let Some(renaming) = self.renaming.take() else {
             return;
         };
+
         match (name, renaming.target) {
             (Some(name), RenameTarget::Track(track)) => {
                 self.edit_track(Command::RenameTrack, track, cx, |track| track.name = name);
@@ -448,6 +456,7 @@ impl TimelinePanel {
         if offset.y < px(RULER_HEIGHT - MARKER_HEIGHT) {
             return None;
         }
+
         let reach = px(MARKER_WIDTH / 2.);
         self.project
             .read(cx)
@@ -499,6 +508,7 @@ impl TimelinePanel {
 
     fn release_ruler(&mut self, cx: &mut Context<Self>) {
         self.scrubbing = false;
+
         let Some(drag) = self.marker_drag.take() else {
             return;
         };
@@ -507,6 +517,7 @@ impl TimelinePanel {
             .read(cx)
             .marker(drag.id)
             .is_some_and(|marker| marker.time != drag.time);
+
         if moved {
             let result = self.editor.apply(Command::MoveMarker, cx, |project| {
                 project.move_marker(drag.id, drag.time)
@@ -530,6 +541,7 @@ impl TimelinePanel {
             .filter_map(|id| project.find_clip(*id))
             .map(|(track, clip)| (*clip, track))
             .collect();
+
         clips.sort_by_key(|(clip, track)| (clip.start, *track));
         clips
     }
@@ -548,6 +560,7 @@ impl TimelinePanel {
 
     pub fn paste(&mut self, cx: &mut Context<Self>) {
         let at = self.playhead.read(cx).time();
+
         self.paste_clips(self.clipboard.clone(), at, cx);
     }
 
@@ -570,6 +583,7 @@ impl TimelinePanel {
             .iter()
             .map(|(clip, track)| (*clip, *track, at + (clip.start - anchor)))
             .collect();
+
         match self.editor.apply(Command::PasteClip, cx, |project| {
             project.paste_clips(&pastes)
         }) {
@@ -581,6 +595,7 @@ impl TimelinePanel {
 
     pub fn add_marker_at_playhead(&mut self, cx: &mut Context<Self>) {
         let time = self.playhead.read(cx).time();
+
         self.editor.perform(Command::AddMarker, cx, |project| {
             project.add_marker(time, "");
         });
@@ -589,6 +604,7 @@ impl TimelinePanel {
     pub fn remove_marker_at_playhead(&mut self, cx: &mut Context<Self>) {
         let time = self.playhead.read(cx).time();
         let frame_rate = self.project.read(cx).settings.frame_rate;
+
         let marker = self
             .project
             .read(cx)
@@ -641,12 +657,14 @@ impl TimelinePanel {
     pub fn go_to_next_edit(&mut self, cx: &mut Context<Self>) {
         let at = self.playhead.read(cx).time();
         let next = self.project.read(cx).timeline.next_edit_after(at);
+
         self.seek_to(next, cx);
     }
 
     pub fn go_to_previous_edit(&mut self, cx: &mut Context<Self>) {
         let at = self.playhead.read(cx).time();
         let previous = self.project.read(cx).timeline.previous_edit_before(at);
+
         self.seek_to(previous, cx);
     }
 
@@ -657,6 +675,7 @@ impl TimelinePanel {
             .read(cx)
             .next_marker_after(at)
             .map(|marker| marker.time);
+
         self.seek_to(next, cx);
     }
 
@@ -667,6 +686,7 @@ impl TimelinePanel {
             .read(cx)
             .previous_marker_before(at)
             .map(|marker| marker.time);
+
         self.seek_to(previous, cx);
     }
 
@@ -692,6 +712,7 @@ impl TimelinePanel {
 
     pub fn zoom_to_fit(&mut self, cx: &mut Context<Self>) {
         let duration = self.project.read(cx).timeline.duration();
+
         self.set_viewport(Viewport::fitting(duration, self.lanes.size.width), cx);
     }
 
@@ -704,6 +725,7 @@ impl TimelinePanel {
         let time = self.playhead.read(cx).time();
         let project = self.project.read(cx);
         let editable = |track: usize| !project.timeline.tracks[track].locked;
+
         let selected: Vec<ClipId> = self
             .selection
             .iter()
@@ -742,9 +764,11 @@ impl TimelinePanel {
 
     pub fn cycle_audio_stream(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<ClipId> = self.selection.iter().copied().collect();
+
         if ids.is_empty() {
             return;
         }
+
         let cycled = self
             .editor
             .apply(Command::ChooseAudioStream, cx, |project| {
@@ -777,9 +801,11 @@ impl TimelinePanel {
                 })
             })
             .collect();
+
         if ids.is_empty() {
             return;
         }
+
         let adjusted = self.editor.apply(Command::SetClipGain, cx, |project| {
             project.adjust_clip_gains(&ids, tenths)
         });
@@ -802,9 +828,11 @@ impl TimelinePanel {
 
     pub fn toggle_link_selection(&mut self, cx: &mut Context<Self>) {
         let ids: Vec<ClipId> = self.selection.iter().copied().collect();
+
         if ids.is_empty() {
             return;
         }
+
         let project = self.project.read(cx);
         let any_linked = ids.iter().any(|&id| {
             project
@@ -850,6 +878,7 @@ impl TimelinePanel {
                     .is_some_and(|(track, _)| !project.timeline.tracks[track].locked)
             })
             .collect();
+
         if ids.is_empty() {
             return;
         }
@@ -914,12 +943,14 @@ impl TimelinePanel {
             TrackFlag::Muted => Command::MuteTrack,
             TrackFlag::Solo => Command::SoloTrack,
         };
+
         self.edit_track(command, index, cx, |track| {
             let value = match flag {
                 TrackFlag::Locked => &mut track.locked,
                 TrackFlag::Muted => &mut track.muted,
                 TrackFlag::Solo => &mut track.solo,
             };
+
             *value = !*value;
         });
     }
@@ -951,17 +982,21 @@ impl TimelinePanel {
             .x_at(playhead)
             .clamp(px(0.), self.lanes.size.width);
         let viewport = self.viewport.zoomed(factor, anchor, self.scroll_limit(cx));
+
         self.set_viewport(viewport, cx);
     }
 
     fn scroll_wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(window.line_height());
+
         cx.stop_propagation();
         if event.modifiers.shift {
             let content = content_height(&self.project.read(cx).timeline.tracks);
+
             self.scroll_tracks(delta.x + delta.y, content, cx);
             return;
         }
+
         let limit = self.scroll_limit(cx);
         let viewport = if event.modifiers.control {
             let factor = 2_f32.powf(f32::from(delta.y) / WHEEL_PIXELS_PER_DOUBLING);
@@ -970,16 +1005,20 @@ impl TimelinePanel {
         } else {
             self.viewport.scrolled_by(-(delta.x + delta.y), limit)
         };
+
         self.set_viewport(viewport, cx);
         self.rehover(cx);
     }
 
     fn follow_playhead(&mut self, cx: &App) {
         let followed_width = self.lanes.size.width - px(PLAYHEAD_CAP_WIDTH);
+
         if self.scrubbing || followed_width <= px(0.) {
             return;
         }
+
         let playhead = self.playhead.read(cx).time();
+
         self.viewport = self
             .viewport
             .following(playhead, followed_width, self.scroll_limit(cx));
@@ -1014,11 +1053,14 @@ impl TimelinePanel {
             .get(track)
             .and_then(|track| track.clip_at(time))
             .copied();
+
         if let Some(clip) = pressed {
             self.grab = offset - self.viewport.x_at(clip.start);
         }
+
         let before = self.selection.clone();
         let group = |clip: Clip| self.project.read(cx).with_partners(&[clip.id]);
+
         match pressed {
             Some(clip) if extend => {
                 let group = group(clip);
@@ -1039,7 +1081,9 @@ impl TimelinePanel {
                 if !extend {
                     self.selection.clear();
                 }
+
                 let corner = self.marquee_corner(position);
+
                 self.marquee = Some(Marquee {
                     anchor: corner,
                     reach: corner,
@@ -1064,12 +1108,15 @@ impl TimelinePanel {
         let Some(marquee) = &mut self.marquee else {
             return;
         };
+
         if marquee.reach == reach {
             return;
         }
         marquee.reach = reach;
+
         let project = self.project.read(cx);
         let enclosed: Vec<ClipId> = marquee.enclosed(&project.timeline).into_iter().collect();
+
         self.selection = project.with_partners(&enclosed).into_iter().collect();
         cx.notify();
     }
@@ -1090,6 +1137,7 @@ impl TimelinePanel {
             id: event.drag(cx).id,
             mode: DropMode::of(event.event.modifiers),
         };
+
         self.drag_over_lane(track, dragging, event.event.position, event.bounds, cx);
     }
 
@@ -1100,6 +1148,7 @@ impl TimelinePanel {
         cx: &mut Context<Self>,
     ) {
         let dragging = Dragging::Clip(*event.drag(cx));
+
         self.drag_over_lane(track, dragging, event.event.position, event.bounds, cx);
     }
 
@@ -1117,6 +1166,7 @@ impl TimelinePanel {
                 grip: Grip::Edge(_),
             }) => {
                 let clip_track = self.project.read(cx).find_clip(id).map(|(track, _)| track);
+
                 if clip_track != Some(track) {
                     return;
                 }
@@ -1124,6 +1174,7 @@ impl TimelinePanel {
             }
             _ => false,
         };
+
         if !trimming_here && !lane.contains(&position) {
             if self
                 .drop_preview
@@ -1135,15 +1186,19 @@ impl TimelinePanel {
             }
             return;
         }
+
         let hover = DragHover {
             track,
             offset: position.x - lane.left(),
             dragging,
         };
+
         self.drag_hover = Some(hover);
         self.autoscroll_step = autoscroll_step(hover.offset, self.lanes.size.width);
         self.start_autoscroll(cx);
+
         let preview = self.hover_preview(hover, cx);
+
         self.show_preview(preview, cx);
     }
 
@@ -1174,8 +1229,10 @@ impl TimelinePanel {
                 };
                 let (clip_track, clip) = project.find_clip(id)?;
                 let start = self.frame_at(offset - self.grab, cx);
+
                 let (start, snap) =
                     self.snapped_start(start, Some(clip.source.duration), &group, cx);
+
                 if group.len() == 1 {
                     return placement(
                         track,
@@ -1184,6 +1241,7 @@ impl TimelinePanel {
                         DropMode::Place,
                     );
                 }
+
                 let moves = group_moves(project, &group, start - clip.start, clip_track, track);
                 let fits = match project.moved_clips(&moves) {
                     Ok(_) => true,
@@ -1237,6 +1295,7 @@ impl TimelinePanel {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(AUTOSCROLL_TICK).await;
+
                 let Ok(true) = this.update(cx, |panel, cx| panel.autoscroll(cx)) else {
                     break;
                 };
@@ -1248,12 +1307,15 @@ impl TimelinePanel {
     fn autoscroll(&mut self, cx: &mut Context<Self>) -> bool {
         let hover = self.drag_hover.filter(|_| cx.has_active_drag());
         let step = self.autoscroll_step;
+
         if hover.is_none() || step == px(0.) {
             self.autoscrolling = false;
             return false;
         }
+
         let limit = self.scroll_limit(cx) + self.viewport.duration_of(self.lanes.size.width);
         let viewport = self.viewport.scrolled_by(step, limit);
+
         if viewport == self.viewport {
             self.autoscrolling = false;
             return false;
@@ -1266,6 +1328,7 @@ impl TimelinePanel {
     fn rehover(&mut self, cx: &mut Context<Self>) {
         if let Some(hover) = self.drag_hover.filter(|_| cx.has_active_drag()) {
             let preview = self.hover_preview(hover, cx);
+
             self.show_preview(preview, cx);
         }
     }
@@ -1306,6 +1369,7 @@ impl TimelinePanel {
             return;
         };
         let grab = thumb.grab_at(fraction);
+
         self.scrolling = Some((axis, grab));
         self.scroll_thumb_to(axis, thumb.start_for(fraction, grab), cx);
     }
@@ -1331,7 +1395,9 @@ impl TimelinePanel {
                 let limit = self.scroll_limit(cx);
                 let extent = limit + self.viewport.duration_of(self.lanes.size.width);
                 let time = Time::from_flicks((extent.flicks() as f64 * f64::from(start)) as i64);
+
                 let viewport = self.viewport.scrolled_to(time, limit);
+
                 self.set_viewport(viewport, cx);
             }
             Axis::Vertical => {
@@ -1357,6 +1423,7 @@ impl TimelinePanel {
         let mode = self
             .drop_preview
             .map_or(DropMode::Place, |preview| preview.mode);
+
         self.commit_preview(
             mode.command(),
             |preview| preview.track == track,
@@ -1378,6 +1445,7 @@ impl TimelinePanel {
             return;
         };
         let trimmed_track = self.project.read(cx).find_clip(id).map(|(track, _)| track);
+
         self.commit_preview(
             Command::TrimClip,
             |preview| Some(preview.track) == trimmed_track,
@@ -1394,12 +1462,15 @@ impl TimelinePanel {
 
     fn drop_clip_on_lane(&mut self, track: usize, dragged: &DraggedClip, cx: &mut Context<Self>) {
         let DraggedClip { id, grip } = *dragged;
+
         if grip != Grip::Body {
             self.drop_clip_edge(dragged, cx);
             return;
         }
+
         let grouped = self.selection.len() > 1 && self.selection.contains(&id);
         let group: Vec<ClipId> = self.selection.iter().copied().collect();
+
         self.commit_preview(
             Command::MoveClip,
             |preview| preview.track == track,
@@ -1427,10 +1498,12 @@ impl TimelinePanel {
     ) {
         self.drag_hover = None;
         self.autoscroll_step = px(0.);
+
         let preview = self
             .drop_preview
             .take()
             .filter(|preview| preview.fits && accepts(preview));
+
         if let Some(preview) = preview {
             match self
                 .editor
@@ -1438,6 +1511,7 @@ impl TimelinePanel {
             {
                 Ok(clips) => {
                     let ids: Vec<ClipId> = clips.iter().map(|clip| clip.id).collect();
+
                     self.selection = self
                         .project
                         .read(cx)
@@ -1467,6 +1541,7 @@ impl TimelinePanel {
         let end_snapped = snap
             .zip(duration)
             .is_some_and(|(snap, duration)| snap.target == snapped + duration);
+
         let start = if end_snapped {
             self.project
                 .read(cx)
@@ -1483,6 +1558,7 @@ impl TimelinePanel {
         if !self.snapping {
             return None;
         }
+
         let playhead = self.playhead.read(cx).time();
         let targets = SnapTargets::new(&self.project.read(cx).timeline, playhead, moving);
         targets.snap(edges, self.viewport.duration_of(px(SNAP_DISTANCE)))
@@ -1495,6 +1571,7 @@ impl TimelinePanel {
 
     fn scrub_to(&mut self, offset: Pixels, cx: &mut Context<Self>) {
         let time = self.frame_at(offset, cx);
+
         self.playhead
             .update(cx, |playhead, cx| playhead.seek(time, cx));
     }
@@ -1507,6 +1584,7 @@ impl Render for TimelinePanel {
             self.drag_hover = None;
             self.autoscroll_step = px(0.);
         }
+
         let panel = cx.entity();
         let horizontal_thumb = self.horizontal_thumb(cx);
         let vertical_thumb = self.vertical_thumb(cx);
@@ -1527,7 +1605,9 @@ impl Render for TimelinePanel {
         let frame_rate = project.settings.frame_rate;
         let tracks = &project.timeline.tracks;
         let rows = track_rows(&project.timeline);
+
         self.track_scroll = self.clamped_track_scroll(self.track_scroll, content_height(tracks));
+
         let scroll = self.track_scroll;
         let lanes = rows.iter().map(|row| {
             let lane = Lane {
@@ -1544,6 +1624,7 @@ impl Render for TimelinePanel {
             .marquee
             .as_ref()
             .map(|marquee| marquee_rect(marquee, viewport, scroll));
+
         let lanes = scrolled_tracks(scroll, lanes)
             .children(marquee)
             .child(tracks_view_probe(panel.clone()))
@@ -1576,6 +1657,7 @@ impl Render for TimelinePanel {
                 .filter(|drag| drag.id == marker.id)
                 .map_or(marker.time, |drag| drag.time)
         };
+
         let markers = project.markers.iter().map(|marker| {
             let x = viewport.x_at(marker_time(marker));
             let editing = marker_rename
@@ -1736,6 +1818,7 @@ fn track_lane(lane: Lane, project: &Project, cx: &Context<TimelinePanel>) -> imp
         TrackKind::Video => theme::video_clip(),
         TrackKind::Audio => theme::audio_clip(),
     };
+
     let ghosts = ghosts_on(index, &project.timeline.tracks, drop_preview, selection)
         .into_iter()
         .map(|preview| drop_ghost(preview, viewport));
@@ -1785,6 +1868,7 @@ fn ghosts_on(
     };
     let Some(GroupShift { shift, from }) = preview.group else {
         let on_lane = preview.track == index || preview.partner == Some(index);
+
         return on_lane
             .then(|| DropPreview {
                 track: index,
@@ -1794,6 +1878,7 @@ fn ghosts_on(
             .into_iter()
             .collect();
     };
+
     let source = if index == preview.track {
         from
     } else if index == from {
@@ -1866,9 +1951,11 @@ fn clip_frame(range: TimeRange, viewport: Viewport) -> gpui::Div {
 fn autoscroll_step(offset: Pixels, width: Pixels) -> Pixels {
     let edge = AUTOSCROLL_EDGE;
     let (offset, width) = (f32::from(offset), f32::from(width));
+
     if width <= edge * 2. {
         return px(0.);
     }
+
     let depth = if offset < edge {
         offset - edge
     } else if offset > width - edge {
@@ -1907,6 +1994,7 @@ fn placement(
         Err(EditError::Overlapping(overlap)) => (overlap.inserted, mode != DropMode::Place),
         Err(_) => return None,
     };
+
     let preview = DropPreview {
         track,
         range,
@@ -1930,12 +2018,14 @@ fn asset_drop_preview(
 ) -> Option<DropPreview> {
     if mode != DropMode::Place {
         let preview = placement(track, project.clip_for(asset, track, start), snap, mode)?;
+
         return Some(DropPreview {
             reason: preview.reason.map(|_| ASSET_OVERLAP_REASON),
             partner: project.linked_partner_track(asset, track),
             ..preview
         });
     }
+
     let linked = project.linked_clips_for(asset, track, start);
     let partner = match &linked {
         Ok(clips) => clips.get(1).map(|(partner, _)| *partner),
@@ -2062,6 +2152,7 @@ fn paint_ticks(
     let font_size = text_style.font_size.to_pixels(window.rem_size());
     let line_height = window.line_height();
     let first = viewport.start().flicks().div_euclid(minor.flicks());
+
     let ticks = (first..)
         .map(|index| (index, minor * index))
         .take_while(|&(_, time)| viewport.x_at(time) <= bounds.size.width);
@@ -2073,6 +2164,7 @@ fn paint_ticks(
         } else {
             MINOR_TICK_HEIGHT
         });
+
         window.paint_quad(fill(
             Bounds::new(
                 point(x, bounds.bottom() - height),
@@ -2083,6 +2175,7 @@ fn paint_ticks(
         if major {
             let label = SharedString::from(Timecode::new(time, frame_rate).to_string());
             let run = text_style.to_run(label.len());
+
             let line = window
                 .text_system()
                 .shape_line(label, font_size, &[run], None);
@@ -2108,6 +2201,7 @@ fn listen_for_scrub(
                 && hitbox.is_hovered(window)
             {
                 let offset = event.position - bounds.origin;
+
                 panel.update(cx, |panel, cx| {
                     panel.press_ruler(offset, event.click_count, window, cx);
                 });
@@ -2191,6 +2285,7 @@ fn in_out_range(
             .bg(theme::marker())
     };
     let mut elements: Vec<gpui::Div> = in_point.into_iter().chain(out_point).map(edge).collect();
+
     if let Some((start, end)) = in_point.zip(out_point) {
         elements.push(
             div()
@@ -2290,6 +2385,7 @@ mod tests {
         };
         let x = HEADER_PADDING + ADD_BUTTON_WIDTH / 2. + nth * (ADD_BUTTON_WIDTH + ADD_BUTTON_GAP);
         let y = RULER_HEIGHT + TRACK_HEIGHT * rows as f32 + ADD_ROW_HEIGHT / 2.;
+
         cx.simulate_click(point(px(x), px(y)), Modifiers::none());
     }
 
@@ -2332,7 +2428,9 @@ mod tests {
         Vec<ClipId>,
     ) {
         let mut project = Project::new("test");
+
         project.timeline.add_track(TrackKind::Video);
+
         let info = MediaInfo {
             duration: Some(Time::from_seconds(8)),
             streams: vec![Stream::Video(VideoStream::new(
@@ -2362,6 +2460,7 @@ mod tests {
 
     fn seek(panel: &Entity<TimelinePanel>, cx: &mut VisualTestContext, seconds: i64) {
         let playhead = cx.read(|cx| panel.read(cx).playhead.clone());
+
         playhead.update(cx, |playhead, cx| {
             playhead.seek(Time::from_seconds(seconds), cx);
         });
@@ -2387,6 +2486,7 @@ mod tests {
 
     fn drag(cx: &mut VisualTestContext, from: Pixels, to: Pixels) {
         let none = Modifiers::none();
+
         cx.simulate_mouse_down(point(from, px(V1)), MouseButton::Left, none);
         cx.simulate_mouse_move(point(from + px(4.), px(V1)), MouseButton::Left, none);
         cx.simulate_mouse_move(point(to, px(V1)), MouseButton::Left, none);
@@ -2404,17 +2504,24 @@ mod tests {
     #[gpui::test]
     fn pressing_a_clip_selects_it_and_empty_lane_clears(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         cx.simulate_click(point(at(4.), px(V1)), Modifiers::none());
+
         assert_eq!(selected(&panel, cx), BTreeSet::from([clip]));
+
         cx.simulate_click(point(at(12.), px(V1)), Modifiers::none());
+
         assert_eq!(selected(&panel, cx), BTreeSet::new());
     }
 
     #[gpui::test]
     fn dragging_a_clip_moves_it_by_the_pointer_travel(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         drag(cx, at(4.), at(6.));
+
         let moved = clip_of(&panel, cx, clip);
+
         assert_eq!(moved.start, Time::from_seconds(3));
         assert_eq!(moved.source.start, Time::ZERO);
         assert_eq!(selected(&panel, cx), BTreeSet::from([clip]));
@@ -2423,11 +2530,17 @@ mod tests {
     #[gpui::test]
     fn dragging_the_edges_trims_the_clip(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         drag(cx, at(9.) - px(2.), at(6.) - px(2.));
+
         let trimmed = clip_of(&panel, cx, clip);
+
         assert_eq!(trimmed.timeline_range().end(), Time::from_seconds(6));
+
         drag(cx, at(1.) + px(2.), at(3.) + px(2.));
+
         let trimmed = clip_of(&panel, cx, clip);
+
         assert_eq!(trimmed.start, Time::from_seconds(3));
         assert_eq!(
             trimmed.source,
@@ -2439,10 +2552,14 @@ mod tests {
     fn moving_a_clip_snaps_its_edges_to_nearby_clip_edges(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (V2, 12)]);
         let travel = 2.95;
+
         drag(cx, at(4.), at(4. + travel));
+
         assert_eq!(clip_of(&panel, cx, clips[0]).start, Time::from_seconds(4));
+
         panel.update(cx, TimelinePanel::toggle_snapping);
         drag(cx, at(5.), at(5. - 0.05));
+
         assert_eq!(
             clip_of(&panel, cx, clips[0]).start,
             FrameRate::FPS_30.frame_start(Time::from_rational(395, NonZeroI64::new(100).unwrap()))
@@ -2452,15 +2569,19 @@ mod tests {
     #[gpui::test]
     fn trimming_snaps_to_the_playhead(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         seek(&panel, cx, 5);
         drag(cx, at(9.) - px(2.), at(5.1));
+
         let trimmed = clip_of(&panel, cx, clip);
+
         assert_eq!(trimmed.timeline_range().end(), Time::from_seconds(5));
     }
 
     #[test]
     fn ruler_step_keeps_major_ticks_apart() {
         let rate = FrameRate::FPS_30;
+
         assert_eq!(
             ruler_step(MIN_MAJOR_TICK_SPACING * 31., rate),
             RULER_STEPS[0]
@@ -2497,13 +2618,17 @@ mod tests {
     #[gpui::test]
     fn splitting_cuts_the_selected_clip_or_every_clip_under_the_playhead(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1), (V2, 2)]);
+
         seek(&panel, cx, 4);
         panel.update(cx, TimelinePanel::split_at_playhead);
+
         assert_eq!(starts_on(&panel, cx, 0), seconds(&[1, 4]));
         assert_eq!(starts_on(&panel, cx, V2), seconds(&[2, 4]));
+
         cx.simulate_click(point(at(2.), px(V1)), Modifiers::none());
         seek(&panel, cx, 3);
         panel.update(cx, TimelinePanel::split_at_playhead);
+
         assert_eq!(starts_on(&panel, cx, 0), seconds(&[1, 3, 4]));
         assert_eq!(starts_on(&panel, cx, V2), seconds(&[2, 4]));
     }
@@ -2511,10 +2636,14 @@ mod tests {
     #[gpui::test]
     fn deleting_removes_the_selected_clip_and_leaves_a_gap(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1), (0, 10)]);
+
         panel.update(cx, TimelinePanel::delete_selection);
+
         assert_eq!(starts_on(&panel, cx, 0), seconds(&[1, 10]));
+
         cx.simulate_click(point(at(2.), px(V1)), Modifiers::none());
         panel.update(cx, TimelinePanel::delete_selection);
+
         assert_eq!(starts_on(&panel, cx, 0), seconds(&[10]));
         assert_eq!(selected(&panel, cx), BTreeSet::new());
     }
@@ -2522,45 +2651,58 @@ mod tests {
     #[gpui::test]
     fn ripple_delete_closes_the_gap(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1), (0, 10)]);
+
         cx.simulate_click(point(at(2.), px(V1)), Modifiers::none());
         panel.update(cx, TimelinePanel::ripple_delete_selection);
+
         assert_eq!(starts_on(&panel, cx, 0), seconds(&[2]));
     }
 
     #[gpui::test]
     fn header_buttons_add_swap_and_remove_tracks(cx: &mut TestAppContext) {
         use TrackKind::{Audio, Video};
+
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         click_add(cx, 3, Audio);
+
         assert_eq!(
             kinds_and_clip_track(&panel, cx, clip),
             (vec![Video, Video, Audio, Audio], Some(0))
         );
+
         cx.simulate_click(
             point(header_button_x(DOWN), header_line_y(0, 0)),
             Modifiers::none(),
         );
+
         assert_eq!(
             kinds_and_clip_track(&panel, cx, clip),
             (vec![Video, Video, Audio, Audio], Some(1))
         );
+
         cx.simulate_click(
             point(header_button_x(REMOVE), header_line_y(0, 0)),
             Modifiers::none(),
         );
+
         assert_eq!(
             kinds_and_clip_track(&panel, cx, clip),
             (vec![Video, Video, Audio, Audio], Some(1))
         );
+
         cx.simulate_click(
             point(header_button_x(REMOVE), header_line_y(1, 0)),
             Modifiers::none(),
         );
+
         assert_eq!(
             kinds_and_clip_track(&panel, cx, clip),
             (vec![Video, Audio, Audio], Some(0))
         );
+
         click_add(cx, 3, Video);
+
         assert_eq!(
             kinds_and_clip_track(&panel, cx, clip),
             (vec![Video, Video, Audio, Audio], Some(0))
@@ -2570,9 +2712,11 @@ mod tests {
     #[gpui::test]
     fn shift_wheel_scrolls_the_tracks_within_their_height(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         for _ in 0..30 {
             panel.update(cx, |panel, cx| panel.add_track(TrackKind::Audio, cx));
         }
+
         let wheel = |cx: &mut VisualTestContext, pixels: f32| {
             cx.simulate_event(ScrollEvent {
                 position: point(at(4.), px(V1)),
@@ -2583,11 +2727,17 @@ mod tests {
             });
         };
         let scroll = |cx: &mut VisualTestContext| cx.read(|cx| panel.read(cx).track_scroll);
+
         wheel(cx, -TRACK_HEIGHT);
+
         assert_eq!(scroll(cx), px(TRACK_HEIGHT));
+
         cx.simulate_click(point(at(4.), row_y(V1_ROW - 1)), Modifiers::none());
+
         assert_eq!(selected(&panel, cx), BTreeSet::from([clip]));
+
         wheel(cx, -100_000.);
+
         let (content, view) = cx.read(|cx| {
             let panel = panel.read(cx);
             (
@@ -2595,8 +2745,11 @@ mod tests {
                 panel.tracks_view,
             )
         });
+
         assert_eq!(scroll(cx), px(content) - view.size.height);
+
         wheel(cx, 100_000.);
+
         assert_eq!(scroll(cx), px(0.));
         assert_eq!(cx.read(|cx| panel.read(cx).viewport), Viewport::default());
     }
@@ -2604,13 +2757,18 @@ mod tests {
     #[gpui::test]
     fn a_replaced_project_clears_the_selection_and_the_view(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         cx.simulate_click(point(at(4.), px(V1)), Modifiers::none());
         panel.update(cx, TimelinePanel::zoom_in);
+
         assert_eq!(selected(&panel, cx), BTreeSet::from([clip]));
         assert_ne!(cx.read(|cx| panel.read(cx).viewport), Viewport::default());
+
         let editor = cx.read(|cx| panel.read(cx).editor.clone());
+
         cx.update(|_, cx| editor.replace(Project::new("other"), cx));
         panel.update(cx, TimelinePanel::project_replaced);
+
         assert_eq!(selected(&panel, cx), BTreeSet::new());
         assert_eq!(cx.read(|cx| panel.read(cx).viewport), Viewport::default());
         assert!(starts_on(&panel, cx, 0).is_empty());
@@ -2651,6 +2809,7 @@ mod tests {
     #[gpui::test]
     fn dragging_one_selected_clip_moves_the_whole_selection(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (0, 12)]);
+
         panel.update(cx, TimelinePanel::select_all);
 
         drag(cx, at(4.), at(6.));
@@ -2662,6 +2821,7 @@ mod tests {
     #[gpui::test]
     fn a_group_move_that_would_collide_changes_nothing(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1), (0, 10), (0, 30)]);
+
         panel.update(cx, |panel, cx| {
             panel.selection = cx.read_entity(&panel.project, |project, _| {
                 project.timeline.tracks[0]
@@ -2681,6 +2841,7 @@ mod tests {
     #[gpui::test]
     fn pressing_an_unselected_clip_replaces_the_selection(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (0, 12)]);
+
         cx.simulate_click(point(at(4.), px(V1)), Modifiers::none());
 
         cx.simulate_click(point(at(14.), px(V1)), Modifiers::none());
@@ -2691,6 +2852,7 @@ mod tests {
     #[gpui::test]
     fn deleting_the_selection_removes_every_selected_clip(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1), (0, 12), (0, 30)]);
+
         cx.simulate_click(point(at(4.), px(V1)), Modifiers::none());
         cx.simulate_click(point(at(14.), px(V1)), Modifiers::shift());
 
@@ -2703,10 +2865,12 @@ mod tests {
     #[gpui::test]
     fn a_clip_that_goes_away_leaves_the_selection(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (0, 12)]);
+
         panel.update(cx, TimelinePanel::select_all);
 
         panel.update(cx, |panel, cx| {
             let gone = clips[0];
+
             panel
                 .editor
                 .perform(Command::DeleteClip, cx, |project| project.delete_clip(gone))
@@ -2723,9 +2887,11 @@ mod tests {
     #[gpui::test]
     fn the_view_comes_back_when_the_timeline_shrinks_under_it(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (0, 12)]);
+
         panel.update(cx, |panel, cx| {
             let scrolled =
                 Viewport::default().scrolled_by(px(ONE_SECOND * 15.), Time::from_seconds(20));
+
             panel.set_viewport(scrolled, cx);
         });
 
@@ -2748,6 +2914,7 @@ mod tests {
 
     fn drag_to(cx: &mut VisualTestContext, from: Pixels, to: Point<Pixels>) {
         let none = Modifiers::none();
+
         cx.simulate_mouse_down(point(from, px(V1)), MouseButton::Left, none);
         cx.simulate_mouse_move(point(from + px(4.), px(V1)), MouseButton::Left, none);
         cx.simulate_mouse_move(to, MouseButton::Left, none);
@@ -2807,6 +2974,7 @@ mod tests {
         });
 
         let frame_rate = FrameRate::FPS_30;
+
         assert!(snap.is_some());
         assert_eq!(start, frame_rate.frame_start(start));
         assert!(start + duration <= Time::from_seconds(12));
@@ -2824,9 +2992,11 @@ mod tests {
                     NonZero::new(1080).unwrap(),
                 ))],
             };
+
             let asset = project.add_asset("a.mkv".into(), info);
             (project, asset)
         };
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
         (project, asset)
     }
@@ -2864,6 +3034,7 @@ mod tests {
     fn dropping_an_asset_in_insert_mode_pushes_the_clips_after_it_right(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1)]);
         let asset = cx.read(|cx| panel.read(cx).project.read(cx).assets[0].clone());
+
         let (preview, dragged) = cx.read(|cx| {
             let project = panel.read(cx).project.read(cx);
             let preview = asset_drop_preview(
@@ -2890,6 +3061,7 @@ mod tests {
     fn dropping_an_asset_in_overwrite_mode_trims_what_it_covers(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_clips(cx, &[(0, 1)]);
         let asset = cx.read(|cx| panel.read(cx).project.read(cx).assets[0].clone());
+
         let (preview, dragged) = cx.read(|cx| {
             let project = panel.read(cx).project.read(cx);
             let preview = asset_drop_preview(
@@ -2915,6 +3087,7 @@ mod tests {
     #[test]
     fn only_the_clips_in_view_are_laid_out() {
         let mut track = Track::new(TrackKind::Video);
+
         for (id, start) in [(0, 0), (1, 10), (2, 20), (3, 30)] {
             track
                 .insert(Clip {
@@ -2930,6 +3103,7 @@ mod tests {
                 })
                 .unwrap();
         }
+
         let view = TimeRange::new(Time::from_seconds(12), Time::from_seconds(10));
 
         let ids = |visible| -> Vec<ClipId> {
@@ -2950,7 +3124,9 @@ mod tests {
     #[gpui::test]
     fn header_toggles_lock_mute_solo_and_resize_a_track(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         click_add(cx, 3, TrackKind::Audio);
+
         let audio_row = 2;
         let audio = 2;
         let click = |cx: &mut VisualTestContext, row: usize, nth: usize| {
@@ -2972,6 +3148,7 @@ mod tests {
         click(cx, audio_row, 2);
 
         let track = track_of(&panel, cx, audio);
+
         assert!(track.muted && track.solo);
 
         click(cx, V1_ROW, 1);
@@ -2990,11 +3167,13 @@ mod tests {
     #[gpui::test]
     fn a_shorter_track_pulls_the_rows_below_it_up(cx: &mut TestAppContext) {
         let (panel, cx, clip) = timeline_with_a_clip(cx);
+
         panel.update(cx, |panel, cx| {
             panel.edit_track(Command::ResizeTrack, 1, cx, |track| {
                 track.height = TrackHeight::Compact;
             });
         });
+
         let row_center = RULER_HEIGHT + COMPACT_TRACK_HEIGHT + TRACK_HEIGHT * 0.5;
 
         cx.simulate_click(point(at(4.), px(row_center)), Modifiers::none());
@@ -3005,6 +3184,7 @@ mod tests {
     #[gpui::test]
     fn commands_skip_the_clips_of_locked_tracks(cx: &mut TestAppContext) {
         let (panel, cx, clips) = timeline_with_clips(cx, &[(0, 1), (1, 1)]);
+
         seek(&panel, cx, 3);
         panel.update(cx, |panel, cx| {
             panel.edit_track(Command::LockTrack, 0, cx, |track| track.locked = true);
@@ -3025,6 +3205,7 @@ mod tests {
 
     fn double_click(cx: &mut VisualTestContext, position: Point<Pixels>) {
         let (modifiers, button) = (Modifiers::none(), MouseButton::Left);
+
         cx.simulate_event(MouseDownEvent {
             button,
             position,
@@ -3075,11 +3256,14 @@ mod tests {
             shift,
             ..Modifiers::none()
         };
+
         cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
         for &point in to {
             cx.simulate_mouse_move(point, MouseButton::Left, modifiers);
         }
+
         let end = to.last().copied().unwrap_or(from);
+
         cx.simulate_mouse_up(end, MouseButton::Left, modifiers);
     }
 
@@ -3128,10 +3312,13 @@ mod tests {
                 NonZero::new(64).unwrap(),
             ))],
         };
+
         let asset = project.add_asset("a.mkv".into(), info);
         let first = project.place_clip(asset, 0, Time::ZERO).unwrap();
         let second = project.place_clip(asset, 0, Time::from_seconds(4)).unwrap();
+
         project.place_clip(asset, 0, Time::from_seconds(8)).unwrap();
+
         let selection = BTreeSet::from([first.id, second.id]);
         let preview = DropPreview {
             track: 0,
@@ -3152,6 +3339,7 @@ mod tests {
 
         let starts: Vec<Time> = ghosts.iter().map(|ghost| ghost.range.start).collect();
         let reasons: Vec<_> = ghosts.iter().map(|ghost| ghost.reason).collect();
+
         assert_eq!(starts, seconds(&[1, 5]));
         assert_eq!(reasons, [Some(OVERLAP_REASON), None]);
         assert!(ghosts.iter().all(|ghost| !ghost.fits));
@@ -3160,6 +3348,7 @@ mod tests {
 
     fn with_sound(info: MediaInfo) -> MediaInfo {
         let mut streams = info.streams;
+
         streams.push(Stream::Audio(tessera_timeline::AudioStream::new(
             1,
             "aac",
@@ -3173,7 +3362,9 @@ mod tests {
         cx: &mut TestAppContext,
     ) -> (Entity<TimelinePanel>, &mut VisualTestContext, Clip, Clip) {
         let mut project = Project::new("linked");
+
         project.timeline.add_track(TrackKind::Video);
+
         let info = with_sound(MediaInfo {
             duration: Some(Time::from_seconds(8)),
             streams: vec![Stream::Video(VideoStream::new(
@@ -3218,6 +3409,7 @@ mod tests {
     #[gpui::test]
     fn splitting_and_unlinking_a_linked_pair(cx: &mut TestAppContext) {
         let (panel, cx, picture, sound) = timeline_with_a_linked_pair(cx);
+
         seek(&panel, cx, 4);
         cx.simulate_click(point(at(2.), px(V1)), Modifiers::none());
 
@@ -3253,6 +3445,7 @@ mod tests {
                 NonZero::new(64).unwrap(),
             ))],
         });
+
         let asset = project.add_asset("a.mkv".into(), info);
 
         let preview =
@@ -3306,6 +3499,7 @@ mod tests {
     #[gpui::test]
     fn alt_arrows_change_the_gain_of_selected_audio_clips_only(cx: &mut TestAppContext) {
         let (panel, cx, picture, sound) = timeline_with_a_linked_pair(cx);
+
         cx.simulate_click(point(at(4.), px(V1)), Modifiers::none());
 
         panel.update(cx, TimelinePanel::raise_clip_gain);
@@ -3320,9 +3514,11 @@ mod tests {
     fn alt_s_moves_the_selected_sound_to_the_next_audio_stream(cx: &mut TestAppContext) {
         let (panel, cx, picture, sound) = timeline_with_a_linked_pair(cx);
         let asset = sound.asset;
+
         panel.update(cx, |panel, cx| {
             panel.project.update(cx, |project, _| {
                 let mut info = project.asset(asset).unwrap().info.clone();
+
                 info.streams
                     .push(Stream::Audio(tessera_timeline::AudioStream::new(
                         2,
@@ -3330,7 +3526,9 @@ mod tests {
                         NonZero::new(48_000).unwrap(),
                         NonZero::new(2).unwrap(),
                     )));
+
                 let path = project.asset(asset).unwrap().path.clone();
+
                 project.relink_asset(asset, path, info).unwrap();
             });
         });
@@ -3366,6 +3564,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         let lanes = lanes_of(&panel, cx);
         let none = Modifiers::none();
         let near_edge = lanes.right() - px(4.);
@@ -3392,10 +3591,12 @@ mod tests {
     #[gpui::test]
     fn dragging_the_horizontal_scrollbar_scrolls_the_timeline(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         for _ in 0..4 {
             panel.update(cx, TimelinePanel::zoom_in);
         }
         cx.run_until_parked();
+
         let lanes = lanes_of(&panel, cx);
         let height = cx.update(|window, _| window.viewport_size().height);
         let bar_y = height - px(SCROLLBAR_THICKNESS / 2.);
@@ -3448,6 +3649,7 @@ mod tests {
     #[gpui::test]
     fn dragging_a_marker_flag_moves_the_marker_and_leaves_the_playhead(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         let marker = add_marker(&panel, cx, 2);
         let (none, left, y) = (Modifiers::none(), MouseButton::Left, px(MARKER_Y));
 
@@ -3475,6 +3677,7 @@ mod tests {
     #[gpui::test]
     fn double_clicking_a_marker_flag_names_it(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         let marker = add_marker(&panel, cx, 2);
 
         double_click(cx, point(at(2.), px(MARKER_Y)));
@@ -3498,6 +3701,7 @@ mod tests {
     #[gpui::test]
     fn pressing_the_ruler_away_from_a_marker_scrubs(cx: &mut TestAppContext) {
         let (panel, cx, _) = timeline_with_a_clip(cx);
+
         let marker = add_marker(&panel, cx, 2);
 
         cx.simulate_click(point(at(4.), px(MARKER_Y)), Modifiers::none());

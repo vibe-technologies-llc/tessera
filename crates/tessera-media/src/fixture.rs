@@ -56,6 +56,7 @@ pub fn audio_frame_start(index: i64, sample_rate: NonZeroU32) -> i64 {
 pub fn expected_grey(index: i64) -> u8 {
     let limited_range_black = 16;
     let limited_range_span = 219;
+
     let scaled = (i64::from(luma(index)) - limited_range_black) * 255 / limited_range_span;
     u8::try_from(scaled).expect("fixture grey stays in range")
 }
@@ -251,6 +252,7 @@ impl Fixture {
 
     pub fn reserve(name: &str, extension: &str) -> Self {
         crate::init().unwrap();
+
         let path = std::env::temp_dir().join(format!(
             "tessera-media-{}-{}-{name}.{extension}",
             std::process::id(),
@@ -261,6 +263,7 @@ impl Fixture {
 
     fn generate_with(name: &str, recipe: Recipe) -> Self {
         let fixture = Self::reserve(name, recipe.extension);
+
         encode(&fixture.path, &recipe).unwrap();
         fixture
     }
@@ -303,6 +306,7 @@ impl Muxed {
             .expect("stream was added")
             .time_base();
         let mut packet = Packet::empty();
+
         while self.encoder.receive_packet(&mut packet).is_ok() {
             packet.set_stream(self.stream);
             packet.rescale_ts(self.time_base, stream_time_base);
@@ -314,6 +318,7 @@ impl Muxed {
 
 fn encode(path: &Path, recipe: &Recipe) -> Result<(), ffmpeg_next::Error> {
     let mut output = format::output(path)?;
+
     let mut video = recipe
         .video
         .map(|codec| add_video(&mut output, codec, recipe.frame_rate))
@@ -323,10 +328,12 @@ fn encode(path: &Path, recipe: &Recipe) -> Result<(), ffmpeg_next::Error> {
         .iter()
         .map(|&track| add_audio(&mut output, track).map(|muxed| (track, muxed)))
         .collect::<Result<Vec<_>, _>>()?;
+
     output.write_header()?;
     for index in 0..recipe.frames {
         if let (Some(video), Some(codec)) = (&mut video, recipe.video) {
             let picture = picture(index, recipe.start_frames, codec.pixel_format());
+
             video.send(&picture, &mut output)?;
         }
         for (track, muxed) in &mut audio {
@@ -336,6 +343,7 @@ fn encode(path: &Path, recipe: &Recipe) -> Result<(), ffmpeg_next::Error> {
                     .audio_gap
                     .filter(|gap| index >= gap.after)
                     .map_or(0, |gap| gap.frames);
+
             muxed.send(&audio_block(*track, index, offset), &mut output)?;
         }
     }
@@ -377,6 +385,7 @@ fn add_video(
     };
     let codec = codec.ok_or(ffmpeg_next::Error::EncoderNotFound)?;
     let mut video = codec::Context::new_with_codec(codec).encoder().video()?;
+
     video.set_width(WIDTH);
     video.set_height(HEIGHT);
     video.set_format(video_codec.pixel_format());
@@ -389,8 +398,10 @@ fn add_video(
     if wants_global_header(output) {
         video.set_flags(codec::Flags::GLOBAL_HEADER);
     }
+
     let encoder = video.open_as_with(codec, options)?;
     let mut stream = output.add_stream(codec)?;
+
     stream.set_parameters(&encoder);
     Ok(Muxed {
         encoder: encoder.0.0,
@@ -406,6 +417,7 @@ fn add_audio(
     let time_base = Rational::new(1, AUDIO_SAMPLE_RATE.get() as i32);
     let codec = encoder::find(track.codec()).ok_or(ffmpeg_next::Error::EncoderNotFound)?;
     let mut audio = codec::Context::new_with_codec(codec).encoder().audio()?;
+
     audio.set_rate(AUDIO_SAMPLE_RATE.get() as i32);
     audio.set_channel_layout(track.layout());
     audio.set_format(track.format());
@@ -413,8 +425,10 @@ fn add_audio(
     if wants_global_header(output) {
         audio.set_flags(codec::Flags::GLOBAL_HEADER);
     }
+
     let encoder = audio.open_as(codec)?;
     let mut stream = output.add_stream(codec)?;
+
     stream.set_parameters(&encoder);
     Ok(Muxed {
         encoder: encoder.0.0,
@@ -425,6 +439,7 @@ fn add_audio(
 
 fn picture(index: i64, start_frames: i64, pixel_format: format::Pixel) -> frame::Video {
     let mut picture = frame::Video::new(pixel_format, WIDTH, HEIGHT);
+
     if pixel_format == format::Pixel::RGB24 {
         picture.data_mut(0).fill(expected_grey(index));
     } else {
@@ -439,14 +454,18 @@ fn picture(index: i64, start_frames: i64, pixel_format: format::Pixel) -> frame:
 fn audio_block(track: AudioTrack, index: i64, offset_frames: i64) -> frame::Audio {
     let start = audio_frame_start(index, AUDIO_SAMPLE_RATE);
     let end = audio_frame_start(index + 1, AUDIO_SAMPLE_RATE);
+
     let samples = usize::try_from(end - start).expect("fixture frames move forward");
     let mut block = frame::Audio::new(track.format(), samples, track.layout());
+
     block.set_rate(AUDIO_SAMPLE_RATE.get());
+
     let levels: Vec<i16> = track
         .levels(index)
         .into_iter()
         .map(|level| (level * f32::from(i16::MAX)).round() as i16)
         .collect();
+
     if track.format().is_planar() {
         for (plane, &level) in levels.iter().enumerate() {
             block.plane_mut::<i16>(plane).fill(level);

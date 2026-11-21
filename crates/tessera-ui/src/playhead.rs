@@ -99,11 +99,13 @@ impl<S: ElapsedSource> WatchedAudio<S> {
 
     fn poll(&mut self, now: Instant) -> Result<Time, Time> {
         let elapsed = self.source.elapsed();
+
         if elapsed != self.last {
             self.last = elapsed;
             self.changed_at = now;
             return Ok(elapsed);
         }
+
         let silent_for = now.saturating_duration_since(self.changed_at);
         if silent_for > AUDIO_STALL_AFTER {
             Err(self.last + Time::from_duration(silent_for))
@@ -226,6 +228,7 @@ impl Playhead {
     pub fn step(&mut self, frames: i64, cx: &mut Context<Self>) {
         let frame_rate = self.frame_rate(cx);
         let frame = frame_rate.time_to_frame(self.time) + frames;
+
         self.seek(frame_rate.frame_to_time(frame), cx);
     }
 
@@ -245,9 +248,11 @@ impl Playhead {
         if speed == self.speed() {
             return;
         }
+
         let was_playing = self.playback.take().is_some();
         let project = self.project.read(cx);
         let frame_rate = project.settings.frame_rate;
+
         let last = last_frame(project.timeline.duration(), frame_rate);
         let start = match last {
             Some(last) if speed.factor() > 0 && self.time >= last => Some(Time::ZERO),
@@ -257,7 +262,9 @@ impl Playhead {
         };
         if let Some(start) = start {
             self.move_to(start, cx);
+
             let clock = PlaybackClock::start(speed, self.project.read(cx), start);
+
             self.playback = Some(Playback {
                 speed,
                 from: start,
@@ -275,6 +282,7 @@ impl Playhead {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(interval).await;
+
                 let Ok(true) = this.update(cx, |playhead, cx| playhead.tick(cx)) else {
                     break;
                 };
@@ -289,10 +297,12 @@ impl Playhead {
         let Some(playback) = &mut self.playback else {
             return false;
         };
+
         if end <= Time::ZERO {
             self.pause(cx);
             return false;
         }
+
         let elapsed = playback.clock.elapsed();
         match advance(playback.from, elapsed, playback.speed, frame_rate, end) {
             Advance::To(time) => {
@@ -341,6 +351,7 @@ mod tests {
                 .take(5)
                 .map(Speed::factor)
                 .collect();
+
         assert_eq!(forward, [1, 2, 4, 8, 8]);
         assert_eq!(Speed(4).faster_backward(), Speed::BACKWARD);
         assert_eq!(Speed(-2).faster_backward(), Speed(-4));
@@ -358,6 +369,7 @@ mod tests {
     #[test]
     fn faster_speeds_tick_faster_down_to_a_floor() {
         let frame = FrameRate::FPS_30.frame_duration().to_duration();
+
         assert_eq!(Speed::FORWARD.tick(FrameRate::FPS_30), frame);
         assert_eq!(Speed(-2).tick(FrameRate::FPS_30), frame / 2);
         assert_eq!(Speed(8).tick(FrameRate::FPS_30), MIN_TICK);
@@ -366,12 +378,15 @@ mod tests {
     #[test]
     fn last_frame_starts_before_the_timeline_end() {
         let rate = FrameRate::FPS_30;
+
         assert_eq!(last_frame(Time::ZERO, rate), None);
         assert_eq!(
             last_frame(Time::from_seconds(2), rate),
             Some(rate.frame_to_time(59))
         );
+
         let ragged = Time::from_seconds(2) + Time::from_flicks(1);
+
         assert_eq!(last_frame(ragged, rate), Some(rate.frame_to_time(60)));
     }
 
@@ -380,10 +395,12 @@ mod tests {
         let rate = FrameRate::FPS_30;
         let end = rate.frame_to_time(300);
         let from = rate.frame_to_time(30);
+
         let advanced = |millis, speed| {
             let elapsed = Time::from_duration(Duration::from_millis(millis));
             advance(from, elapsed, speed, rate, end)
         };
+
         assert!(matches!(advanced(0, Speed::FORWARD), Advance::To(time) if time == from));
         assert!(
             matches!(advanced(1_010, Speed::FORWARD), Advance::To(time) if time == rate.frame_to_time(60))
@@ -402,6 +419,7 @@ mod tests {
         let end = rate.frame_to_time(60);
         let last = rate.frame_to_time(59);
         let from = rate.frame_to_time(30);
+
         let stopped = |millis, speed| {
             let elapsed = Time::from_duration(Duration::from_millis(millis));
             advance(from, elapsed, speed, rate, end)

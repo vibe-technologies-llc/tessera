@@ -6,7 +6,7 @@ use std::{
 
 pub const FLICKS_PER_SECOND: i64 = 705_600_000;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Time(i64);
 
 impl Time {
@@ -108,7 +108,7 @@ impl Sub for Time {
 
 const SNAP_TOLERANCE: f64 = 0.000_5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct FrameRate {
     numerator: NonZeroU32,
     denominator: NonZeroU32,
@@ -149,6 +149,7 @@ impl FrameRate {
         if numerator == 0 || denominator == 0 || !fits_a_flick(numerator, denominator) {
             return None;
         }
+
         let divisor = gcd(numerator, denominator);
         match (
             NonZeroU32::new(numerator / divisor),
@@ -242,7 +243,7 @@ const fn gcd(mut a: u32, mut b: u32) -> u32 {
     a
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct TimeRange {
     pub start: Time,
     pub duration: Time,
@@ -278,6 +279,7 @@ mod tests {
     fn durations_convert_to_flicks_and_back() {
         let duration = Duration::from_millis(1_500);
         let time = Time::from_duration(duration);
+
         assert_eq!(time, Time::from_flicks(FLICKS_PER_SECOND * 3 / 2));
         assert_eq!(time.to_duration(), duration);
         assert_eq!(Time::from_duration(Duration::from_nanos(1)), Time::ZERO);
@@ -297,6 +299,7 @@ mod tests {
     fn every_common_rate_has_an_integral_frame_duration() {
         for rate in FrameRate::STANDARD {
             let flicks_per_frame = i128::from(FLICKS_PER_SECOND) * i128::from(rate.denominator());
+
             assert_eq!(
                 flicks_per_frame % i128::from(rate.numerator()),
                 0,
@@ -323,6 +326,7 @@ mod tests {
         let rate = FrameRate::NTSC_30;
         let start = rate.frame_to_time(42);
         let almost_next = rate.frame_to_time(43) - Time::from_flicks(1);
+
         assert_eq!(rate.time_to_frame(start), 42);
         assert_eq!(rate.time_to_frame(almost_next), 42);
     }
@@ -331,6 +335,7 @@ mod tests {
     fn frame_start_rounds_down_to_the_frame_boundary() {
         let rate = FrameRate::NTSC_30;
         let start = rate.frame_to_time(7);
+
         assert_eq!(rate.frame_start(start), start);
         assert_eq!(rate.frame_start(start + Time::from_flicks(1)), start);
         assert_eq!(
@@ -372,9 +377,11 @@ mod tests {
         for rate in SAMPLE_RATES.map(hz) {
             for samples in [-48_001, -1, 0, 1, 2, 44_100, 48_000, 1_000_000_007] {
                 let time = Time::from_samples(samples, rate);
+
                 assert_eq!(time.to_samples(rate), samples, "{rate}");
             }
         }
+
         assert_eq!(
             Time::from_samples(48_000, hz(48_000)),
             Time::from_seconds(1)
@@ -387,6 +394,7 @@ mod tests {
         let rate = hz(48_000);
         let start = Time::from_samples(7, rate);
         let almost_next = Time::from_samples(8, rate) - Time::from_flicks(1);
+
         assert_eq!(start.to_samples(rate), 7);
         assert_eq!(almost_next.to_samples(rate), 7);
         assert_eq!(Time::from_flicks(-1).to_samples(rate), -1);
@@ -510,6 +518,7 @@ mod tests {
             assert!(start as f64 >= exact_start(frame), "{frame}");
             assert!(((start - 1) as f64) < exact_start(frame), "{frame}");
         }
+
         assert_eq!(rate.frame_duration().flicks(), 16_036_364);
         assert_eq!(rate.frame_to_time(44), Time::from_seconds(1));
     }
@@ -546,6 +555,7 @@ mod tests {
                 FrameRate::new(numerator, denominator)
             );
         }
+
         assert_eq!(FrameRate::nearest(0, 1), None);
         assert_eq!(FrameRate::nearest(44, 0), None);
         assert_eq!(FrameRate::nearest(u32::MAX, 1), None);
@@ -587,6 +597,7 @@ mod tests {
         let a = TimeRange::new(Time::from_seconds(0), Time::from_seconds(2));
         let b = TimeRange::new(Time::from_seconds(2), Time::from_seconds(1));
         let c = TimeRange::new(Time::from_seconds(1), Time::from_seconds(2));
+
         assert!(!a.overlaps(b));
         assert!(a.overlaps(c));
         assert!(c.overlaps(b));

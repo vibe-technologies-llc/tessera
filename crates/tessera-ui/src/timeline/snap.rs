@@ -52,6 +52,7 @@ mod tests {
 
     fn timeline() -> Timeline {
         let mut track = Track::new(TrackKind::Video);
+
         for (id, start) in [(0, 2), (1, 10)] {
             track
                 .insert(Clip {
@@ -77,6 +78,7 @@ mod tests {
         let targets = SnapTargets::new(&timeline(), seconds(20), &[]);
         let tolerance = millis(200);
         let edges = [seconds(5) + millis(150), seconds(10) - millis(100)];
+
         assert_eq!(
             targets.snap(&edges, tolerance),
             Some(Snap {
@@ -97,6 +99,7 @@ mod tests {
     #[test]
     fn a_moving_clip_does_not_snap_to_itself() {
         let targets = SnapTargets::new(&timeline(), seconds(20), &[ClipId(0)]);
+
         assert_eq!(targets.snap(&[seconds(2) + millis(10)], millis(200)), None);
         assert_eq!(
             targets.snap(&[millis(100)], millis(200)),

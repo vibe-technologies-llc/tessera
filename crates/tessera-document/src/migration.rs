@@ -14,6 +14,7 @@ pub const fn latest_version(steps: &[Migration]) -> u64 {
 
 pub fn migrate(project: Value, version: u64, steps: &[Migration]) -> Result<Value, FormatError> {
     let supported = latest_version(steps);
+
     if version < FIRST_VERSION {
         return Err(FormatError::InvalidVersion(version.into()));
     }
@@ -37,6 +38,7 @@ mod tests {
 
     fn mark(project: Value, step: &str) -> Value {
         let mut project = project;
+
         if let Some(steps) = project["steps"].as_array_mut() {
             steps.push(step.into());
         }
@@ -95,6 +97,7 @@ mod tests {
     #[test]
     fn a_failing_step_names_its_source_version() {
         let error = migrate(json!({}), 1, &[one_to_two, refuse]).unwrap_err();
+
         assert!(matches!(
             error,
             FormatError::Migration { from: 2, ref reason } if reason == "the clips cannot be converted"

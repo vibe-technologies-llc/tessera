@@ -24,7 +24,7 @@ use crate::{
     theme,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct DecoderKey {
     path: PathBuf,
     stream: usize,
@@ -114,6 +114,7 @@ impl CompositorSlot {
             *self = match Compositor::new() {
                 Ok(compositor) => {
                     let adapter = compositor.adapter_info().name;
+
                     tracing::info!(%adapter, "viewer compositor ready");
                     Self::Ready(Box::new(compositor))
                 }
@@ -169,9 +170,12 @@ impl Renderer {
     ) -> Picture {
         if frames.is_empty() {
             let reason = first_failure.unwrap_or_else(|| NO_VIDEO.into());
+
             return Picture::Failed(reason);
         }
+
         let assembled = assemble_image(self.compositor.compositor(), bounds, frames);
+
         if assembled.compositing_failed {
             self.compositor_strikes += 1;
             self.compositor = if self.compositor_strikes >= COMPOSITOR_STRIKES {
@@ -198,6 +202,7 @@ fn render_guarded<R>(
         Ok(rendering) => (renderer, rendering),
         Err(_) => {
             tracing::error!("the viewer renderer panicked, starting a new one");
+
             let panicked = Rendering {
                 picture: Picture::Failed(RENDERER_PANICKED.into()),
                 decoded_anew: true,
@@ -251,6 +256,7 @@ impl Viewer {
             cx.notify();
         })
         .detach();
+
         let bounds = sequence_bounds(project.read(cx));
         let mut viewer = Self {
             project,
@@ -266,6 +272,7 @@ impl Viewer {
             picture: Picture::Empty,
             window: window.window_handle(),
         };
+
         viewer.refresh(cx);
         viewer
     }
@@ -293,10 +300,12 @@ impl Viewer {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.bounds = render_bounds(sequence_bounds(self.project.read(cx)), self.view);
+
         let stale = self
             .shown
             .as_ref()
             .is_some_and(|shown| !self.is_live_request(shown, cx));
+
         if stale {
             self.show(None, Picture::Black, cx);
         }
@@ -309,9 +318,11 @@ impl Viewer {
         {
             self.settle(pending, cx);
         }
+
         let project = self.project.read(cx);
         let playhead = self.playhead.read(cx);
         let speed = playhead.speed();
+
         let time = presentation_time(
             playhead.time(),
             speed,
@@ -319,6 +330,7 @@ impl Viewer {
             project.settings.frame_rate,
             last_frame(project.timeline.duration(), project.settings.frame_rate),
         );
+
         self.wanted = Target {
             time,
             speed,
@@ -356,9 +368,11 @@ impl Viewer {
             .pending
             .as_ref()
             .map_or(&self.shown, |pending| &pending.target.request);
+
         if *latest == self.wanted.request {
             return;
         }
+
         let target = self.wanted.clone();
         let Some(request) = target.request.clone() else {
             self.pending = None;
@@ -374,7 +388,9 @@ impl Viewer {
         let Some(mut renderer) = self.idle_renderer.take() else {
             return;
         };
+
         renderer.retain(|key| self.is_live(key, cx));
+
         let started = Instant::now();
         let rendered = cx.background_spawn(async move {
             render_guarded(
@@ -383,20 +399,25 @@ impl Viewer {
                 Renderer::new,
             )
         });
+
         cx.spawn(async move |this, cx| {
             let (renderer, rendering) = rendered.await;
             let elapsed = started.elapsed();
+
             this.update(cx, |viewer, cx| {
                 viewer.idle_renderer = Some(renderer);
                 if rendering.decoded_anew {
                     viewer.latency = smoothed_latency(viewer.latency, elapsed);
                 }
+
                 let live = target
                     .request
                     .as_ref()
                     .is_some_and(|request| viewer.is_live_request(request, cx));
+
                 if live {
                     let picture = rendering.picture;
+
                     viewer.settle(Rendered { target, picture }, cx);
                 }
                 viewer.render_wanted(cx);
@@ -410,6 +431,7 @@ impl Viewer {
         let playhead = self.playhead.read(cx);
         let superseded =
             playhead.speed().is_paused() && rendered.target.request != self.wanted.request;
+
         let fate = if superseded {
             Fate::Drop
         } else {
@@ -435,6 +457,7 @@ impl Viewer {
 
     fn release(&self, image: Arc<RenderImage>, cx: &mut Context<Self>) {
         let window = self.window;
+
         cx.defer(move |cx| {
             let released = window.update(cx, |_, window, _| window.drop_image(image));
             if let Ok(Err(error)) = released {
@@ -464,6 +487,7 @@ impl Render for Viewer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let settings = self.project.read(cx).settings;
         let playhead = self.playhead.read(cx);
+
         let timecode = Timecode::new(playhead.time(), settings.frame_rate);
         let speed = speed_label(playhead.speed());
         let aspect_ratio = settings.width.get() as f32 / settings.height.get() as f32;
@@ -496,6 +520,7 @@ impl Render for Viewer {
                 canvas(
                     move |bounds, window, cx| {
                         let scale = window.scale_factor();
+
                         viewer.update(cx, |viewer, cx| viewer.set_view(bounds.size, scale, cx));
                     },
                     |_, _, _, _| {},
@@ -503,6 +528,7 @@ impl Render for Viewer {
                 .absolute()
                 .size_full(),
             );
+
         frame.style().aspect_ratio = Some(aspect_ratio);
         div()
             .size_full()
@@ -554,6 +580,7 @@ fn render_bounds(sequence: (u32, u32), view: Option<(f32, f32)>) -> (u32, u32) {
         return sequence;
     };
     let (width, height) = (sequence.0 as f32, sequence.1 as f32);
+
     let fit = (view_width / width).min(view_height / height).min(1.);
     let stepped = ((fit * SIZE_STEPS).ceil() / SIZE_STEPS).clamp(1. / SIZE_STEPS, 1.);
     let scaled = |side: f32, original: u32| ((side * stepped).round() as u32).clamp(1, original);
@@ -684,11 +711,13 @@ fn decode_layers(
         first_failure: None,
         decoded_anew: false,
     };
+
     for (layer, outcome) in layers.iter().zip(outcomes) {
         decoded.decoded_anew |= outcome.decoded_anew;
         if let Some(decoder) = outcome.decoder {
             decoders.insert(layer.decoder.clone(), decoder);
         }
+
         let path = layer.decoder.path.display();
         match outcome.frame {
             Ok(frame) => decoded.frames.push((frame, layer.look.placement())),
@@ -697,7 +726,9 @@ fn decode_layers(
                     LayerFailure::Remembered(reason) => reason,
                     LayerFailure::Open(error) => {
                         tracing::warn!(%path, %error, "viewer cannot open the media");
+
                         let reason = SharedString::from(error.to_string());
+
                         failed.insert(layer.decoder.clone(), reason.clone());
                         reason
                     }
@@ -706,6 +737,7 @@ fn decode_layers(
                         error.to_string().into()
                     }
                 };
+
                 decoded.first_failure.get_or_insert(reason);
             }
         }
@@ -737,6 +769,7 @@ fn decode_layer(
             match VideoDecoder::open(path, *stream) {
                 Ok(opened) => {
                     let opened = opened.fit_within(width, height);
+
                     tracing::debug!(
                         path = %path.display(),
                         hw_accel = ?opened.hw_accel(),
@@ -754,6 +787,7 @@ fn decode_layer(
             }
         }
     };
+
     let decoded_anew = !decoder.is_cached(layer.time);
     let frame = decoder.frame_at(layer.time).map_err(LayerFailure::Frame);
     LayerDecode {
@@ -781,6 +815,7 @@ fn assemble_image(
     mut frames: Vec<PlacedFrame>,
 ) -> Assembled {
     let mut compositing_failed = false;
+
     let composited = match compositor {
         Some(compositor) if !fills_the_sequence(&frames, bounds) => {
             match composite_frames(compositor, bounds, &frames) {
@@ -863,6 +898,7 @@ mod tests {
     fn layers_decode_the_probed_video_stream() {
         let mut project = Project::new("streams");
         let mut info = audio_info(4);
+
         info.streams.extend(
             video_info(4)
                 .streams
@@ -872,7 +908,9 @@ mod tests {
                     audio @ Stream::Audio(_) => audio,
                 }),
         );
+
         let asset = project.add_asset("/missing/both.mkv".into(), info);
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
 
         let request = frame_request(&project, Time::ZERO, sequence_bounds(&project)).unwrap();
@@ -882,24 +920,30 @@ mod tests {
 
     fn project_showing(media: &str) -> Project {
         let mut project = Project::new(media);
+
         let asset = project.add_asset(media.into(), video_info(4));
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
         project
     }
 
     fn stacked_project() -> Project {
         let mut project = Project::new("stacked");
+
         let middle = project.timeline.add_track(TrackKind::Video);
         let top = project.timeline.add_track(TrackKind::Video);
         let music = project.timeline.add_track(TrackKind::Audio);
+
         let placements = [
             ("/missing/bottom.mkv", video_info(8), 0, 0),
             ("/missing/middle.mkv", video_info(2), middle, 3),
             ("/missing/top.mkv", video_info(4), top, 1),
             ("/missing/music.flac", audio_info(8), music, 0),
         ];
+
         for (path, info, track, start) in placements {
             let asset = project.add_asset(path.into(), info);
+
             project
                 .place_clip(asset, track, Time::from_seconds(start))
                 .unwrap();
@@ -937,6 +981,7 @@ mod tests {
     #[test]
     fn the_renderer_can_move_to_a_background_task() {
         fn assert_send<T: Send>() {}
+
         assert_send::<Compositor>();
         assert_send::<Renderer>();
     }
@@ -954,6 +999,7 @@ mod tests {
                 .as_ref(),
             )
         };
+
         assert_eq!(
             paths(3),
             [
@@ -976,9 +1022,12 @@ mod tests {
 
         let request =
             frame_request(&project, Time::from_seconds(4), sequence_bounds(&project)).unwrap();
+
         assert_eq!(request.bounds, sequence_bounds(&project));
         assert!(request.decoders().all(|decoder| decoder.stream == 0));
+
         let times: Vec<Time> = request.layers.iter().map(|layer| layer.time).collect();
+
         assert_eq!(
             times,
             [
@@ -993,10 +1042,12 @@ mod tests {
     fn playing_asks_for_the_frame_due_once_the_render_lands() {
         let rate = FrameRate::FPS_30;
         let last = Some(rate.frame_to_time(299));
+
         let at = |frame, speed, millis| {
             let latency = Duration::from_millis(millis);
             presentation_time(rate.frame_to_time(frame), speed, latency, rate, last)
         };
+
         assert_eq!(at(30, Speed::FORWARD, 100), rate.frame_to_time(33));
         assert_eq!(at(30, Speed::BACKWARD, 100), rate.frame_to_time(27));
         assert_eq!(at(30, Speed::FORWARD, 10), rate.frame_to_time(30));
@@ -1024,6 +1075,7 @@ mod tests {
             request: None,
         };
         let now = rate.frame_to_time(30);
+
         assert_eq!(
             fate(&target(33, Speed::FORWARD), now, Speed::FORWARD),
             Fate::Hold
@@ -1073,10 +1125,13 @@ mod tests {
     #[test]
     fn the_latency_estimate_follows_render_times_smoothly() {
         let latency = smoothed_latency(Duration::ZERO, Duration::from_millis(40));
+
         assert_eq!(latency, Duration::from_millis(10));
+
         let settled = (0..40).fold(latency, |latency, _| {
             smoothed_latency(latency, Duration::from_millis(40))
         });
+
         assert!(settled > Duration::from_millis(39) && settled <= Duration::from_millis(40));
     }
 
@@ -1084,10 +1139,13 @@ mod tests {
     fn the_viewer_asks_for_every_video_layer_under_the_playhead(cx: &mut TestAppContext) {
         let project = cx.new(|_| stacked_project());
         let playhead = cx.new(|cx| Playhead::new(project.clone(), cx));
+
         let (viewer, cx) = cx.add_window_view(|window, cx| {
             Viewer::new(project.clone(), playhead.clone(), window, cx)
         });
+
         cx.run_until_parked();
+
         assert_eq!(
             wanted_paths(&viewer, cx),
             [PathBuf::from("/missing/bottom.mkv")]
@@ -1096,7 +1154,9 @@ mod tests {
         cx.update(|_, cx| {
             playhead.update(cx, |playhead, cx| playhead.seek(Time::from_seconds(3), cx))
         });
+
         let wanted = wanted_paths(&viewer, cx);
+
         assert_eq!(
             wanted,
             [
@@ -1105,14 +1165,18 @@ mod tests {
                 "/missing/top.mkv".into()
             ]
         );
+
         cx.run_until_parked();
+
         let shown = cx.read(|cx| layer_paths(viewer.read(cx).shown.as_ref()));
+
         assert_eq!(shown, wanted);
 
         cx.update(|_, cx| {
             playhead.update(cx, |playhead, cx| playhead.seek(Time::from_seconds(9), cx))
         });
         cx.run_until_parked();
+
         assert!(cx.read(|cx| viewer.read(cx).wanted.request.is_none()));
         assert!(cx.read(|cx| viewer.read(cx).shown.is_none()));
         assert!(cx.read(|cx| matches!(viewer.read(cx).picture, Picture::Black)));
@@ -1125,25 +1189,33 @@ mod tests {
             let playhead = cx.new(|cx| Playhead::new(project.clone(), cx));
             Viewer::new(project.clone(), playhead, window, cx)
         });
+
         cx.run_until_parked();
+
         assert_eq!(
             wanted_paths(&viewer, cx),
             [PathBuf::from("/missing/first.mkv")]
         );
 
         let second = project_showing("/missing/second.mkv");
+
         assert_eq!(
             second.assets[0].id,
             project.read_with(cx, |project, _| project.assets[0].id)
         );
+
         cx.update(|_, cx| ProjectEditor::new(project.clone(), cx).replace(second, cx));
+
         assert!(cx.read(|cx| viewer.read(cx).shown.is_none()));
         assert_eq!(
             wanted_paths(&viewer, cx),
             [PathBuf::from("/missing/second.mkv")]
         );
+
         cx.run_until_parked();
+
         let shown = cx.read(|cx| layer_paths(viewer.read(cx).shown.as_ref()));
+
         assert_eq!(shown, [PathBuf::from("/missing/second.mkv")]);
     }
 
@@ -1151,13 +1223,16 @@ mod tests {
     fn frames_composite_bottom_first_into_the_sequence() {
         let mut compositor = Compositor::new().expect("a Vulkan adapter");
         let frames = [solid(8, 4, RED), solid(4, 4, BLUE)];
+
         let frame = composite_frames(&mut compositor, (8, 4), &frames).unwrap();
+
         assert_eq!((frame.width, frame.height), (8, 4));
         assert_eq!(pixel(&frame, 4, 2), BLUE);
         assert_eq!(pixel(&frame, 0, 2), RED);
         assert_eq!(pixel(&frame, 7, 2), RED);
 
         let frame = composite_frames(&mut compositor, (8, 4), &frames[1..]).unwrap();
+
         assert_eq!(pixel(&frame, 4, 2), BLUE);
         assert_eq!(pixel(&frame, 0, 2), OPAQUE_BLACK);
     }
@@ -1166,9 +1241,11 @@ mod tests {
     fn the_assembled_image_comes_at_sequence_size() {
         let mut compositor = Compositor::new().expect("a Vulkan adapter");
         let frames = vec![solid(8, 4, RED), solid(4, 4, BLUE)];
+
         let image = assemble_image(Some(&mut compositor), (8, 4), frames)
             .image
             .unwrap();
+
         assert_eq!(image.size(0), gpui::size(8.into(), 4.into()));
         assert_eq!(image.as_bytes(0).unwrap()[..4], RED);
     }
@@ -1177,6 +1254,7 @@ mod tests {
     fn without_a_compositor_the_top_frame_is_shown_as_decoded() {
         let frames = vec![solid(8, 4, RED), solid(4, 4, BLUE)];
         let image = assemble_image(None, (8, 4), frames).image.unwrap();
+
         assert_eq!(image.size(0), gpui::size(4.into(), 4.into()));
         assert_eq!(image.as_bytes(0).unwrap()[..4], BLUE);
     }
@@ -1218,6 +1296,7 @@ mod tests {
         assert_eq!(render_bounds(sequence, Some((1000., 1000.))), (1440, 810));
 
         let (width, height) = render_bounds(sequence, Some((10., 10.)));
+
         assert!(width < 600 && height < 340);
         assert_eq!(
             render_bounds(sequence, Some((1000., 1000.))),
@@ -1228,8 +1307,10 @@ mod tests {
     #[test]
     fn two_clips_of_one_file_on_different_tracks_get_their_own_decoders() {
         let mut project = Project::new("twins");
+
         let upper = project.timeline.add_track(TrackKind::Video);
         let asset = project.add_asset("/missing/twin.mkv".into(), video_info(8));
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
         project.place_clip(asset, upper, Time::ZERO).unwrap();
 
@@ -1307,6 +1388,7 @@ mod tests {
             let playhead = cx.new(|cx| Playhead::new(project.clone(), cx));
             Viewer::new(project.clone(), playhead, window, cx)
         });
+
         cx.run_until_parked();
 
         assert!(cx.read(|cx| viewer.read(cx).shown.is_some()));
@@ -1314,6 +1396,7 @@ mod tests {
         cx.update(|_, cx| {
             let editor = ProjectEditor::new(project.clone(), cx);
             let id = project.read(cx).timeline.tracks[0].clips()[0].id;
+
             editor
                 .apply(tessera_timeline::Command::DeleteClip, cx, |project| {
                     project.delete_clip(id)

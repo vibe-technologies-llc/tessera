@@ -63,7 +63,7 @@ pub enum Error {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Preset {
     pub codec: VideoCodec,
     pub container: Container,
@@ -216,9 +216,12 @@ pub fn export_with(
 ) -> Result<Exported, Error> {
     let range = span.range(project).ok_or(Error::EmptyRange)?;
     let settings = project.settings;
+
     let frames = Frames::covering(range, settings.frame_rate);
+
     control.total.store(frames.count(), Ordering::Relaxed);
     control.done.store(0, Ordering::Relaxed);
+
     let partial = partial_path(path);
     let encoder = Encoder::create(
         &partial,
@@ -239,16 +242,19 @@ pub fn export_with(
         encoder.audio_encoder(),
     );
     let rendered = render(project, frames, encoder, control);
+
     let finished = rendered.and_then(|()| {
         fs::rename(&partial, path).map_err(|source| Error::Finish {
             path: path.to_owned(),
             source,
         })
     });
+
     if let Err(error) = finished {
         fs::remove_file(&partial).ok();
         return Err(error);
     }
+
     let (backend, video_encoder, audio_encoder) = described;
     Ok(Exported {
         path: path.to_owned(),
@@ -261,6 +267,7 @@ pub fn export_with(
 
 fn partial_path(path: &Path) -> PathBuf {
     let mut name = OsString::from(".");
+
     name.push(path.file_name().unwrap_or_default());
     name.push(format!(".{}.{PARTIAL_SUFFIX}", std::process::id()));
     path.with_file_name(name)
@@ -283,7 +290,9 @@ fn render(
         .spawn(move || encode(encoder, &receiver))
         .map_err(|_| Error::EncoderThread)?;
     let produced = produce(project, frames, control, &sender);
+
     drop(sender);
+
     let encoded = encoding.join().map_err(|_| Error::EncoderThread)?;
     match (produced, encoded) {
         (Err(Error::EncoderThread) | Ok(()), Err(error)) | (Err(error), _) => Err(error),
@@ -308,15 +317,18 @@ fn produce(
     let settings = project.settings;
     let mut pictures = Pictures::new(project)?;
     let mut mixer = Mixer::new(project.clone());
+
     for frame in frames.first..frames.end {
         if control.is_cancelled() {
             return Err(Error::Cancelled);
         }
+
         let time = settings.frame_rate.frame_to_time(frame);
         let picture = pictures.at(time)?;
         let (first_sample, sample_count) =
             samples_of_frame(frame, settings.frame_rate, settings.sample_rate);
         let mut sound = vec![0.0; sample_count * tessera_audio::CHANNELS];
+
         mixer.render(first_sample, &mut sound);
         if let Some(path) = mixer.failed_media().next() {
             return Err(Error::Audio {
@@ -331,7 +343,7 @@ fn produce(
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct DecoderKey {
     path: PathBuf,
     stream: usize,
@@ -359,6 +371,7 @@ impl<'a> Pictures<'a> {
         let project = self.project;
         let (width, height) = self.size;
         let mut decoded = Vec::new();
+
         for (track, clip) in project.timeline.video_layers_at(time) {
             let (Some(asset), Some(source_time)) =
                 (project.asset(clip.asset), clip.source_time_at(time))
@@ -368,6 +381,7 @@ impl<'a> Pictures<'a> {
             let Some(stream) = asset.info.default_video() else {
                 continue;
             };
+
             let key = DecoderKey {
                 path: asset.path.clone(),
                 stream: stream.index,
@@ -392,8 +406,10 @@ impl<'a> Pictures<'a> {
                     path: asset.path.clone(),
                     source,
                 })?;
+
             decoded.push((frame, placement(clip.transform, clip.opacity, self.size)));
         }
+
         let layers: Vec<Layer<'_>> = decoded
             .iter()
             .map(|(frame, placement)| Layer {
@@ -426,14 +442,17 @@ mod tests {
 
     fn project_of(fixture: &Fixture) -> Project {
         let mut project = Project::new("export");
+
         project.set_settings(SequenceSettings {
             width: NonZeroU32::new(fixture::WIDTH).unwrap(),
             height: NonZeroU32::new(fixture::HEIGHT).unwrap(),
             frame_rate: fixture::FRAME_RATE,
             sample_rate: SAMPLE_RATE,
         });
+
         let info = probe(fixture.path()).unwrap();
         let asset = project.add_asset(fixture.path().to_owned(), info);
+
         project.place_linked(asset, 0, Time::ZERO).unwrap();
         project
     }
@@ -453,6 +472,7 @@ mod tests {
         let info = probe(path).unwrap();
         let stream = info.default_video().unwrap().index;
         let mut decoder = VideoDecoder::open_with(path, stream, &[]).unwrap();
+
         let picture = decoder
             .frame_at(fixture::FRAME_RATE.frame_to_time(frame))
             .unwrap();
@@ -469,6 +489,7 @@ mod tests {
                 + fixture::FRAME_RATE.frame_to_time(frame + 1).flicks())
                 / 2,
         );
+
         let buffer = decoder.samples(middle, 64).unwrap();
         buffer.samples.iter().sum::<f32>() / buffer.samples.len() as f32
     }
@@ -491,8 +512,10 @@ mod tests {
         let seconds = info.duration.unwrap().as_seconds_f64();
 
         assert!((seconds - 0.8).abs() < 0.05, "{seconds}");
+
         for frame in [0, 7, fixture::FRAME_COUNT - 1] {
             let grey = grey_at(output.path(), frame);
+
             assert!(
                 grey.abs_diff(fixture::expected_grey(frame)) <= 3,
                 "frame {frame}: {grey}"
@@ -500,6 +523,7 @@ mod tests {
         }
         for frame in [3, 12] {
             let level = level_at(output.path(), frame);
+
             assert!(
                 (level - fixture::audio_level(frame)).abs() < 0.02,
                 "frame {frame}: {level}"
@@ -513,6 +537,7 @@ mod tests {
         let output = Fixture::reserve("export-range", "mp4");
         let mut project = project_of(&source);
         let rate = fixture::FRAME_RATE;
+
         project.set_in_point(rate.frame_to_time(5)).unwrap();
         project.set_out_point(rate.frame_to_time(15)).unwrap();
 
@@ -533,6 +558,7 @@ mod tests {
         let output = Fixture::reserve("export-cancel", "mkv");
         let project = project_of(&source);
         let control = Control::default();
+
         control.cancel();
 
         let cancelled = export_with(
@@ -557,6 +583,7 @@ mod tests {
         let source = Fixture::generate("export-missing-source");
         let output = Fixture::reserve("export-missing", "mp4");
         let project = project_of(&source);
+
         drop(source);
 
         let failed = exported(&project, Span::Timeline, &output);
@@ -606,11 +633,15 @@ mod tests {
     fn consecutive_frames_take_consecutive_samples() {
         let rate = FrameRate::NTSC_30;
         let mut next = 0;
+
         for frame in 0..100 {
             let (first, count) = samples_of_frame(frame, rate, SAMPLE_RATE);
+
             assert_eq!(first, next);
+
             next = first + count as i64;
         }
+
         assert_eq!(next, rate.frame_to_time(100).to_samples(SAMPLE_RATE));
     }
 }

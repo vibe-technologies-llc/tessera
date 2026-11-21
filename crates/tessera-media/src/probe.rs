@@ -32,6 +32,7 @@ pub fn probe(path: impl AsRef<Path>) -> Result<MediaInfo, Error> {
     })?;
     let duration =
         (input.duration() > 0).then(|| Time::from_rational(input.duration(), CONTAINER_TIME_BASE));
+
     let streams = input
         .streams()
         .filter(|stream| !stream.disposition().contains(Disposition::ATTACHED_PIC))
@@ -56,6 +57,7 @@ fn describe(
     let parameters = stream.parameters();
     let medium = parameters.medium();
     let codec = parameters.id().name().to_owned();
+
     let decoder = codec::Context::from_parameters(parameters)
         .map_err(|source| Error::Stream { index, source })?
         .decoder();
@@ -106,9 +108,11 @@ fn start_offset(input: &format::context::Input, stream: &format::stream::Stream)
         return Time::ZERO;
     };
     let own = stream.start_time();
+
     if own == AV_NOPTS_VALUE {
         return Time::ZERO;
     }
+
     let offset = own - stream_start(input, stream);
     Time::from_rational(
         offset.saturating_mul(i64::from(stream.time_base().numerator())),
@@ -175,6 +179,7 @@ mod tests {
         let info = probe(fixture.path()).unwrap();
         let video: Vec<_> = info.video().collect();
         let audio: Vec<_> = info.audio().collect();
+
         assert_eq!(video.len(), 1);
         assert_eq!(
             (video[0].width.get(), video[0].height.get()),
@@ -201,12 +206,14 @@ mod tests {
             .args(["-disposition:v", "attached_pic"])
             .arg(&path)
             .status();
+
         if !made.is_ok_and(|status| status.success()) {
             return;
         }
         crate::init().unwrap();
 
         let info = probe(&path).unwrap();
+
         std::fs::remove_file(&path).ok();
 
         assert_eq!(info.video().count(), 0);
@@ -229,6 +236,7 @@ mod tests {
             .args(["-vf", "setsar=32/27", "-c:v", "mpeg4"])
             .arg(&plain)
             .status();
+
         let turned = std::process::Command::new("ffmpeg")
             .args(["-loglevel", "error", "-y", "-display_rotation", "90", "-i"])
             .arg(&plain)
@@ -238,6 +246,7 @@ mod tests {
         let made = [anamorphic, turned]
             .into_iter()
             .all(|status| status.is_ok_and(|status| status.success()));
+
         if !made {
             std::fs::remove_file(&plain).ok();
             return;
@@ -245,10 +254,12 @@ mod tests {
         crate::init().unwrap();
 
         let info = probe(&rotated).unwrap();
+
         std::fs::remove_file(&plain).ok();
         std::fs::remove_file(&rotated).ok();
 
         let video = info.video().next().unwrap();
+
         assert_eq!(video.rotation, Rotation::Counterclockwise);
         assert_eq!(video.pixel_aspect, PixelAspect::new(32, 27).unwrap());
         assert_eq!(video.pixel_format.as_deref(), Some("yuv420p"));
@@ -263,7 +274,9 @@ mod tests {
     #[test]
     fn missing_file_is_an_open_error() {
         crate::init().unwrap();
+
         let error = probe("/nonexistent/tessera/clip.mkv").unwrap_err();
+
         assert!(matches!(error, Error::Open { .. }), "{error}");
     }
 
@@ -295,6 +308,7 @@ mod tests {
         let fixture = Fixture::generate_with_two_audio_streams("probe_two_audio_streams");
         let info = probe(fixture.path()).unwrap();
         let indices: Vec<_> = info.audio().map(|audio| audio.index).collect();
+
         assert_eq!(
             indices,
             [fixture::AUDIO_STREAM, fixture::SECOND_AUDIO_STREAM]
@@ -305,6 +319,7 @@ mod tests {
     fn audio_only_files_have_a_duration_and_no_video() {
         let fixture = Fixture::generate_audio_only("probe_audio_only");
         let info = probe(fixture.path()).unwrap();
+
         assert_eq!(info.video().count(), 0);
         assert_eq!(info.audio().count(), 1);
         assert!(info.duration.is_some_and(|duration| duration > Time::ZERO));
@@ -315,6 +330,7 @@ mod tests {
         let fixture = Fixture::generate_planar_stereo("probe_planar_stereo");
         let info = probe(fixture.path()).unwrap();
         let audio = info.audio().next().unwrap();
+
         assert_eq!(audio.channels.get(), 2);
         assert_eq!(audio.codec, "pcm_s16le_planar");
     }
@@ -324,6 +340,7 @@ mod tests {
         let fixture = Fixture::generate_still("probe_still");
         let info = probe(fixture.path()).unwrap();
         let video = info.video().next().unwrap();
+
         assert_eq!(video.index, fixture::STILL_STREAM);
         assert_eq!(
             (video.width.get(), video.height.get()),

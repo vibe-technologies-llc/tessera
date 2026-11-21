@@ -18,7 +18,7 @@ const PERMILLE_PER_PERCENT: i64 = 10;
 const TENTHS_PER_DEGREE: i64 = 10;
 const ROW_HEIGHT: f32 = 24.;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Property {
     Transform(TransformField),
     Opacity,
@@ -133,6 +133,7 @@ impl Inspector {
         cx: &mut Context<Self>,
     ) -> Self {
         let project = editor.project().clone();
+
         cx.observe(&project, |_, _, cx| cx.notify()).detach();
         cx.observe(&timeline, |_, _, cx| cx.notify()).detach();
         Self {
@@ -169,9 +170,11 @@ impl Inspector {
                 (clip.id, transform, opacity)
             })
             .collect();
+
         if changes.is_empty() {
             return;
         }
+
         let changed = self.editor.apply(property.command(), cx, |project| {
             project.set_clip_pictures(&changes)
         });
@@ -182,6 +185,7 @@ impl Inspector {
 
     pub fn step(&mut self, property: Property, steps: i64, cx: &mut Context<Self>) {
         let delta = steps * property.per_unit();
+
         self.set(property, |raw| raw.saturating_add(delta), cx);
     }
 
@@ -195,9 +199,11 @@ impl Inspector {
             .iter()
             .map(|clip| (clip.id, Transform::IDENTITY, Opacity::OPAQUE))
             .collect();
+
         if changes.is_empty() {
             return;
         }
+
         let reset = self.editor.apply(Command::TransformClip, cx, |project| {
             project.set_clip_pictures(&changes)
         });
@@ -214,6 +220,7 @@ impl Inspector {
         let value = shown.trim_end_matches(property.unit()).to_owned();
         let field = cx.new(|cx| TextField::new(value, property.label(), cx));
         let focus_handle = field.read(cx).focus_handle().clone();
+
         let subscriptions = [
             cx.subscribe_in(
                 &field,
@@ -222,6 +229,7 @@ impl Inspector {
                     TextFieldEvent::Changed(_) => {}
                     TextFieldEvent::Submitted(text) => {
                         let text = text.clone();
+
                         inspector.finish_editing(Some(text), window, cx);
                     }
                     TextFieldEvent::Cancelled => inspector.finish_editing(None, window, cx),
@@ -231,6 +239,7 @@ impl Inspector {
                 inspector.finish_editing(None, window, cx);
             }),
         ];
+
         field.update(cx, |field, cx| field.focus(window, cx));
         self.editing = Some(Editing {
             property,
@@ -250,6 +259,7 @@ impl Inspector {
             return;
         };
         let typed = text.and_then(|text| editing.property.parsed(&text));
+
         if let Some(raw) = typed {
             self.set(editing.property, |_| raw, cx);
         }
@@ -266,6 +276,7 @@ impl Inspector {
             .as_ref()
             .filter(|editing| editing.property == property)
             .map(|editing| editing.field.clone());
+
         let value = match editing {
             Some(field) => div().w(px(88.)).child(field).into_any_element(),
             None => div()
@@ -278,6 +289,7 @@ impl Inspector {
                 .on_scroll(
                     cx.listener(move |inspector, event: &ScrollEvent, window, cx| {
                         cx.stop_propagation();
+
                         let delta = event.delta.pixel_delta(window.line_height()).y;
                         let direction = match f32::from(delta) {
                             up if up > 0. => 1,
@@ -289,6 +301,7 @@ impl Inspector {
                         } else {
                             1
                         };
+
                         inspector.step(property, direction * steps, cx);
                     }),
                 )
@@ -410,6 +423,7 @@ mod tests {
         Clip,
     ) {
         let mut project = Project::new("inspect");
+
         let asset = project.add_asset(
             "a.mkv".into(),
             MediaInfo {
@@ -426,6 +440,7 @@ mod tests {
         let project = cx.new(|_| project);
         let editor = cx.update(|cx| ProjectEditor::new(project.clone(), cx));
         let timeline_editor = editor.clone();
+
         let (timeline, cx) = cx.add_window_view(|_, cx| {
             let playhead = cx.new(|cx| Playhead::new(project.clone(), cx));
             TimelinePanel::new(timeline_editor, playhead, cx)
@@ -464,6 +479,7 @@ mod tests {
             inspector.step(scale, -25, cx);
             inspector.set(Property::Opacity, |_| 400, cx);
         });
+
         let changed = clip_now(&inspector, cx, &clip);
 
         assert_eq!(changed.transform.scale, 750);

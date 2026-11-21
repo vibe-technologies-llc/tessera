@@ -23,6 +23,7 @@ impl PackedBgra for Frame {
 
 pub fn render_image(pixels: impl PackedBgra) -> Option<Arc<RenderImage>> {
     let (width, height, bgra) = pixels.into_packed_bgra();
+
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new([image::Frame::new(buffer)])))
 }

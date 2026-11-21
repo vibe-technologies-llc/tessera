@@ -33,7 +33,7 @@ const NEUTRAL_BRIGHTNESS: c_int = 0;
 const UNIT_CONTRAST: c_int = 1 << 16;
 const UNIT_SATURATION: c_int = 1 << 16;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum VideoCodec {
     H264,
     Hevc,
@@ -94,7 +94,7 @@ impl VideoCodec {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum Container {
     Mp4,
     Matroska,
@@ -139,7 +139,7 @@ impl Container {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum EncodeBackend {
     Vaapi,
     Nvenc,
@@ -252,6 +252,7 @@ impl Encoder {
                     source,
                 }
             })?;
+
         let global_header = output
             .format()
             .flags()
@@ -294,6 +295,7 @@ impl Encoder {
                 sample_rate: settings.sample_rate,
             })?;
         let video_time_base = frame_time_base(settings.frame_rate);
+
         let video_stream = {
             let codec = encoder::find_by_name(name).ok_or(Error::NoVideoEncoder {
                 codec: settings.codec,
@@ -301,6 +303,7 @@ impl Encoder {
             let mut stream = output
                 .add_stream(codec)
                 .map_err(|source| Error::Mux { source })?;
+
             stream.set_parameters(&video_encoder);
             stream.set_time_base(video_time_base);
             stream.set_rate(video_time_base.invert());
@@ -316,13 +319,16 @@ impl Encoder {
             let mut stream = output
                 .add_stream(codec)
                 .map_err(|source| Error::Mux { source })?;
+
             stream.set_parameters(&audio_encoder);
             stream.set_time_base(audio_time_base);
             stream.index()
         };
+
         output
             .write_header_with(settings.container.header_options())
             .map_err(|source| Error::Mux { source })?;
+
         let converter = Converter::new(
             settings.width.get(),
             settings.height.get(),
@@ -342,6 +348,7 @@ impl Encoder {
         });
         let video_encoder = video_encoder.0.0;
         let audio_encoder = audio_encoder.0.0;
+
         tracing::info!(
             path = %path.display(),
             video = name,
@@ -393,6 +400,7 @@ impl Encoder {
 
     pub fn push_video(&mut self, bgra: &[u8]) -> Result<(), Error> {
         let picture = self.video.prepare(bgra)?;
+
         self.video
             .encoder
             .send_frame(&picture)
@@ -407,9 +415,12 @@ impl Encoder {
 
     pub fn push_audio(&mut self, interleaved: &[f32]) -> Result<(), Error> {
         self.audio.pending.extend_from_slice(interleaved);
+
         let whole = self.audio.frame_frames * AudioBuffer::CHANNELS;
+
         while self.audio.pending.len() >= whole {
             let block: Vec<f32> = self.audio.pending.drain(..whole).collect();
+
             self.audio.send(&block, &mut self.output)?;
         }
         Ok(())
@@ -426,7 +437,9 @@ impl Encoder {
             self.video.time_base,
             &mut self.output,
         )?;
+
         let mut rest = std::mem::take(&mut self.audio.pending);
+
         if !rest.is_empty() {
             if !self.audio.small_last_frame {
                 rest.resize(self.audio.frame_frames * AudioBuffer::CHANNELS, 0.0);
@@ -472,6 +485,7 @@ fn open_video(
         .encoder()
         .video()
         .map_err(|source| Error::Encode { source })?;
+
     video.set_width(width);
     video.set_height(height);
     video.set_time_base(time_base);
@@ -484,9 +498,11 @@ fn open_video(
     if global_header {
         video.set_flags(codec::Flags::GLOBAL_HEADER);
     }
+
     let upload = match backend.upload() {
         Some((accel, hardware_format)) => {
             let frames = HwFrames::new(accel, hardware_format, width, height)?;
+
             video.set_format(Pixel::from(hardware_format));
             video.set_global_quality(settings.codec.hardware_quality());
             unsafe { (*video.as_mut_ptr()).hw_frames_ctx = av_buffer_ref(frames.0) };
@@ -516,6 +532,7 @@ fn open_audio(
     let codec = encoder::find_by_name(name).ok_or(ffmpeg_next::Error::EncoderNotFound)?;
     let format = audio_format(codec, sample_rate)?;
     let mut audio = codec::Context::new_with_codec(codec).encoder().audio()?;
+
     audio.set_rate(sample_rate.get() as i32);
     audio.set_channel_layout(ChannelLayout::STEREO);
     audio.set_format(format);
@@ -535,9 +552,11 @@ fn audio_format(
     let rate_supported = audio.rates().is_none_or(|mut rates| {
         rates.any(|rate| u32::try_from(rate).is_ok_and(|rate| rate == sample_rate.get()))
     });
+
     if !rate_supported {
         return Err(ffmpeg_next::Error::PatchWelcome);
     }
+
     let planar = format::Sample::F32(sample::Type::Planar);
     let packed = format::Sample::F32(sample::Type::Packed);
     let formats: Vec<format::Sample> = audio.formats().map_or_else(Vec::new, Iterator::collect);
@@ -585,6 +604,7 @@ impl VideoTrack {
                 .map_err(|source| Error::HardwareUpload { source })?,
             None => converted,
         };
+
         picture.set_pts(Some(self.next_pts));
         self.next_pts += 1;
         Ok(picture)
@@ -602,6 +622,7 @@ impl Converter {
             height,
             scaling::Flags::BICUBIC | scaling::Flags::ACCURATE_RND | scaling::Flags::FULL_CHR_H_INP,
         )?;
+
         let applied = unsafe {
             let coefficients = sws_getCoefficients(SWS_CS_ITU709);
             sws_setColorspaceDetails(
@@ -615,6 +636,7 @@ impl Converter {
                 UNIT_SATURATION,
             )
         };
+
         if applied < 0 {
             return Err(ffmpeg_next::Error::from(applied));
         }
@@ -628,19 +650,25 @@ impl Converter {
     fn convert(&mut self, bgra: &[u8]) -> Result<frame::Video, Error> {
         let (width, height) = (self.source.width(), self.source.height());
         let row = width as usize * BYTES_PER_PIXEL;
+
         let expected = row * height as usize;
+
         if bgra.len() != expected {
             return Err(Error::FrameSize {
                 expected,
                 actual: bgra.len(),
             });
         }
+
         let stride = self.source.stride(0);
         let data = self.source.data_mut(0);
+
         for (target, source) in data.chunks_mut(stride).zip(bgra.chunks_exact(row)) {
             target[..row].copy_from_slice(source);
         }
+
         let mut converted = frame::Video::new(self.format, width, height);
+
         self.context
             .run(&self.source, &mut converted)
             .map_err(|source| Error::Encode { source })?;
@@ -665,14 +693,18 @@ impl HwFrames {
     ) -> Result<Self, Error> {
         let device = hw::device_reference(accel).ok_or(Error::HardwareDevice { accel })?;
         let mut device = device;
+
         let frames = unsafe { av_hwframe_ctx_alloc(device) };
+
         unsafe { av_buffer_unref(&mut device) };
         if frames.is_null() {
             return Err(Error::HardwareDevice { accel });
         }
+
         let frames = Self(frames);
         let initialised = unsafe {
             let context = (*frames.0).data.cast::<AVHWFramesContext>();
+
             (*context).format = hardware_format;
             (*context).sw_format = AVPixelFormat::from(UPLOAD_FORMAT);
             (*context).width = width as c_int;
@@ -680,6 +712,7 @@ impl HwFrames {
             (*context).initial_pool_size = HARDWARE_POOL_FRAMES;
             av_hwframe_ctx_init(frames.0)
         };
+
         if initialised < 0 {
             return Err(Error::HardwareUpload {
                 source: ffmpeg_next::Error::from(initialised),
@@ -690,12 +723,16 @@ impl HwFrames {
 
     fn upload(&self, software: &frame::Video) -> Result<frame::Video, ffmpeg_next::Error> {
         let mut hardware = frame::Video::empty();
+
         let allocated = unsafe { av_hwframe_get_buffer(self.0, hardware.as_mut_ptr(), 0) };
+
         if allocated < 0 {
             return Err(ffmpeg_next::Error::from(allocated));
         }
+
         let transferred =
             unsafe { av_hwframe_transfer_data(hardware.as_mut_ptr(), software.as_ptr(), 0) };
+
         if transferred < 0 {
             return Err(ffmpeg_next::Error::from(transferred));
         }
@@ -712,6 +749,7 @@ impl AudioTrack {
     ) -> Result<(), Error> {
         let frames = interleaved.len() / AudioBuffer::CHANNELS;
         let mut block = frame::Audio::new(self.format, frames, ChannelLayout::STEREO);
+
         block.set_rate(self.time_base.denominator() as u32);
         if self.format.is_planar() {
             for channel in 0..AudioBuffer::CHANNELS {
@@ -811,6 +849,7 @@ mod tests {
         );
 
         let mut decoder = VideoDecoder::open_with(path, video.index, &[]).unwrap();
+
         let frame = decoder.frame_at(tessera_timeline::Time::ZERO).unwrap();
         let centre = ((HEIGHT / 2 * WIDTH + WIDTH / 2) * 4) as usize;
         for (channel, &expected) in frame.bgra[centre..centre + 3].iter().zip(&MID_GREY) {
@@ -835,9 +874,11 @@ mod tests {
         assert_eq!(encoder.video_encoder(), "libx264");
 
         encode_grey(&mut encoder, 48_000);
+
         let written = encoder.finish().unwrap();
 
         assert_eq!(written, output.path());
+
         check_output(output.path(), "h264", "aac");
     }
 
@@ -847,6 +888,7 @@ mod tests {
             for container in Container::ALL {
                 let settings = settings(codec, container, 48_000);
                 let name = format!("export-{}-{}", codec.label(), container.extension());
+
                 let Some((output, mut encoder)) =
                     created(&name, &settings, &[EncodeBackend::Software])
                 else {
@@ -857,13 +899,16 @@ mod tests {
                     other => other,
                 }
                 .to_owned();
+
                 encode_grey(&mut encoder, 48_000);
                 encoder.finish().unwrap();
+
                 let video = match codec {
                     VideoCodec::H264 => "h264",
                     VideoCodec::Hevc => "hevc",
                     VideoCodec::Av1 => "av1",
                 };
+
                 check_output(output.path(), video, &audio);
             }
         }
@@ -894,10 +939,13 @@ mod tests {
         ] {
             let settings = settings(VideoCodec::H264, Container::Mp4, 48_000);
             let name = format!("export-{}", backend.label());
+
             let Some((output, mut encoder)) = created(&name, &settings, &[backend]) else {
                 continue;
             };
+
             assert_eq!(encoder.backend(), backend);
+
             encode_grey(&mut encoder, 48_000);
             encoder.finish().unwrap();
             check_output(output.path(), "h264", "aac");

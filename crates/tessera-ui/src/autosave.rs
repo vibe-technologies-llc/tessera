@@ -70,6 +70,7 @@ impl Slot {
             })?;
         }
         tessera_document::save(project, &self.project)?;
+
         let recorded = match file.and_then(Path::to_str) {
             Some(file) => fs::write(&self.source, file),
             None => remove_if_present(&self.source),
@@ -93,6 +94,7 @@ impl Slot {
             let path = path.to_owned();
             move |source| AutosaveError::Adopt { path, source }
         };
+
         fs::rename(&orphan.slot.project, &self.project).map_err(failed(&orphan.slot.project))?;
         remove_if_present(&self.source).map_err(failed(&self.source))?;
         match fs::rename(&orphan.slot.source, &self.source) {
@@ -133,14 +135,18 @@ fn orphans_where(directory: &Path, alive: impl Fn(u32) -> bool) -> Vec<Orphan> {
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
+
             if path.extension()?.to_str()? != EXTENSION {
                 return None;
             }
+
             let stem = path.file_stem()?.to_str()?;
             let pid = stem.split_once('-')?.0.parse::<u32>().ok()?;
+
             if alive(pid) {
                 return None;
             }
+
             let slot = Slot::named(directory, stem);
             let file = fs::read_to_string(&slot.source)
                 .ok()
@@ -153,6 +159,7 @@ fn orphans_where(directory: &Path, alive: impl Fn(u32) -> bool) -> Vec<Orphan> {
             })
         })
         .collect();
+
     found.sort_by_key(|orphan| std::cmp::Reverse(orphan.modified));
     found
 }
@@ -171,6 +178,7 @@ mod tests {
     fn scratch(name: &str) -> PathBuf {
         let directory =
             std::env::temp_dir().join(format!("tessera-autosave-{}-{name}", std::process::id()));
+
         fs::remove_dir_all(&directory).ok();
         directory
     }
@@ -181,6 +189,7 @@ mod tests {
         let project = Project::new("crashed");
         let gone = Slot::named(&directory, "41-0");
         let running = Slot::named(&directory, "42-0");
+
         gone.write(&project, Some(Path::new("/projects/cut.tessera")))
             .unwrap();
         running.write(&project, None).unwrap();
@@ -193,6 +202,7 @@ mod tests {
         assert_eq!(found[0].recover().unwrap().name, "crashed");
 
         let mine = Slot::named(&directory, "43-0");
+
         mine.adopt(&found[0]).unwrap();
 
         assert!(mine.project().exists() && mine.source.exists());
@@ -202,6 +212,7 @@ mod tests {
         running.remove();
 
         assert!(orphans_where(&directory, |_| false).is_empty());
+
         fs::remove_dir_all(&directory).ok();
     }
 
@@ -216,6 +227,7 @@ mod tests {
 
         assert!(!slot.source.exists());
         assert_eq!(orphans_where(&directory, |_| false)[0].file, None);
+
         fs::remove_dir_all(&directory).ok();
     }
 }

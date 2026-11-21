@@ -44,6 +44,7 @@ fn encode(project: &Project, directory: Option<&Path>) -> Result<String, FormatE
         project: current::Project::encode(project, directory)?,
     };
     let mut text = serde_json::to_string_pretty(&envelope).map_err(FormatError::Encode)?;
+
     text.push('\n');
     Ok(text)
 }
@@ -57,13 +58,16 @@ fn decode(text: &str, directory: Option<&Path>) -> Result<Project, FormatError> 
     else {
         return Err(FormatError::NotAProject);
     };
+
     if envelope.get("format").and_then(Value::as_str) != Some(FORMAT) {
         return Err(FormatError::NotAProject);
     }
+
     let version = envelope_version(&envelope)?;
     let project = envelope
         .remove("project")
         .ok_or(FormatError::MissingProject)?;
+
     let project = migrate(project, version, MIGRATIONS)?;
     let project: current::Project =
         serde_json::from_value(project).map_err(|source| FormatError::Shape {
@@ -121,6 +125,7 @@ const MAX_SYMLINK_HOPS: usize = 40;
 
 fn resolve_symlinks(path: &Path) -> Result<PathBuf, Error> {
     let mut resolved = path.to_owned();
+
     for _ in 0..MAX_SYMLINK_HOPS {
         let is_symlink = match fs::symlink_metadata(&resolved) {
             Ok(metadata) => metadata.is_symlink(),
@@ -132,13 +137,16 @@ fn resolve_symlinks(path: &Path) -> Result<PathBuf, Error> {
                 });
             }
         };
+
         if !is_symlink {
             return Ok(resolved);
         }
+
         let target = fs::read_link(&resolved).map_err(|source| Error::Write {
             path: path.to_owned(),
             source,
         })?;
+
         resolved = resolved
             .parent()
             .map_or_else(PathBuf::new, Path::to_owned)
@@ -151,9 +159,11 @@ fn resolve_symlinks(path: &Path) -> Result<PathBuf, Error> {
 
 fn write_atomically(path: &Path, contents: &[u8]) -> io::Result<()> {
     let (temporary, mut file) = create_temporary_sibling(path)?;
+
     let written = write_synced(&mut file, path, contents)
         .and_then(|()| fs::rename(&temporary, path))
         .and_then(|()| sync_directory(path));
+
     if written.is_err() {
         fs::remove_file(&temporary).ok();
     }
@@ -197,6 +207,7 @@ fn create_temporary_sibling(path: &Path) -> io::Result<(PathBuf, File)> {
 
 fn temporary_sibling(path: &Path, sequence: u64) -> PathBuf {
     let mut name = OsString::from(".");
+
     name.push(path.file_name().unwrap_or_default());
     name.push(format!(".{}.{sequence}.tmp", std::process::id()));
     path.with_file_name(name)
@@ -264,8 +275,10 @@ mod tests {
 
     fn golden_project() -> Project {
         let mut project = Project::new("Golden");
+
         project.settings.frame_rate = FrameRate::NTSC_30;
         project.settings.sample_rate = NonZeroU32::new(44_100).unwrap();
+
         let asset = project.add_asset(
             "/media/interview.mkv".into(),
             MediaInfo {
@@ -279,10 +292,12 @@ mod tests {
         let pair = project
             .place_linked(asset, 0, Time::from_seconds(1))
             .unwrap();
+
         project.adjust_clip_gains(&[pair[1].id], 25).unwrap();
         project
             .set_clip_audio_streams(&[(pair[1].id, Some(1))])
             .unwrap();
+
         let framed = Transform {
             x: 12,
             y: -8,
@@ -295,6 +310,7 @@ mod tests {
                 bottom: 100,
             },
         };
+
         project
             .set_clip_pictures(&[(pair[0].id, framed, Opacity::from_permille(800).unwrap())])
             .unwrap();
@@ -309,12 +325,14 @@ mod tests {
 
     fn rich_project() -> Project {
         let mut project = Project::new("Rich");
+
         project.settings = tessera_timeline::SequenceSettings {
             width: NonZero::new(3840).unwrap(),
             height: NonZero::new(2160).unwrap(),
             frame_rate: FrameRate::NTSC_60,
             sample_rate: NonZeroU32::new(96_000).unwrap(),
         };
+
         let camera = project.add_asset(
             "/media/camera.mov".into(),
             MediaInfo {
@@ -333,6 +351,7 @@ mod tests {
                 streams: vec![audio_stream(0, 96_000, 6)],
             },
         );
+
         project.add_asset(
             "/media/still.png".into(),
             MediaInfo {
@@ -340,20 +359,27 @@ mod tests {
                 streams: vec![video_stream(0, None)],
             },
         );
+
         let upper = project.timeline.add_track(TrackKind::Video);
         let second_audio = project.timeline.add_track(TrackKind::Audio);
         let base = project.place_clip(camera, 0, Time::ZERO).unwrap();
+
         project.split_clip(base.id, Time::from_seconds(12)).unwrap();
+
         let (_, tail) = project.split_clip(base.id, Time::from_seconds(5)).unwrap();
+
         project
             .trim_clip(tail.id, ClipEdge::Start, Time::from_seconds(7))
             .unwrap();
+
         let overlay = project
             .place_clip(camera, upper, Time::from_seconds(40))
             .unwrap();
+
         project
             .move_clip(overlay.id, upper, FrameRate::NTSC_60.frame_to_time(1_001))
             .unwrap();
+
         let audio_track = project
             .timeline
             .tracks
@@ -361,15 +387,20 @@ mod tests {
             .position(|track| track.kind == TrackKind::Audio)
             .unwrap();
         let sound = project.place_clip(camera, audio_track, Time::ZERO).unwrap();
+
         project.cycle_audio_streams(&[sound.id]).unwrap();
         project
             .place_clip(music, second_audio, Time::from_seconds(3))
             .unwrap();
         project.add_marker(Time::from_seconds(20), "Second \"act\"");
+
         let early = project.add_marker(Time::from_seconds(30), "");
+
         project.move_marker(early, Time::from_seconds(2)).unwrap();
         project.set_out_point(Time::from_seconds(25)).unwrap();
+
         let track = &mut project.timeline.tracks[upper];
+
         track.locked = true;
         track.solo = true;
         track.height = tessera_timeline::TrackHeight::Tall;
@@ -380,9 +411,12 @@ mod tests {
     #[test]
     fn a_rich_project_round_trips_exactly() {
         let project = rich_project();
+
         assert_eq!(project.timeline.tracks.len(), 4);
         assert_eq!(project.timeline.tracks[0].clips().len(), 3);
+
         let text = to_string(&project).unwrap();
+
         assert_eq!(from_str(&text).unwrap(), project);
     }
 
@@ -391,9 +425,11 @@ mod tests {
         let mut project = golden_project();
 
         let newest = project.timeline.tracks[1].clips()[0].id;
+
         project.delete_clip(newest).unwrap();
 
         let mut reopened = from_str(&to_string(&project).unwrap()).unwrap();
+
         let asset = reopened.assets[0].id;
         let placed = reopened.place_clip(asset, 1, Time::ZERO).unwrap();
 
@@ -419,6 +455,7 @@ mod tests {
 
     fn load_edited(edit: impl FnOnce(&mut Map<String, Value>)) -> Result<Project, FormatError> {
         let mut envelope = golden_envelope();
+
         edit(&mut envelope);
         from_str(&Value::Object(envelope).to_string())
     }
@@ -522,7 +559,9 @@ mod tests {
     fn a_media_path_that_is_not_unicode_cannot_be_saved() {
         let mut project = golden_project();
         let path = PathBuf::from(OsStr::from_bytes(b"/media/\xff.mkv"));
+
         std::sync::Arc::make_mut(&mut project.assets)[0].path = path.clone();
+
         assert!(matches!(
             to_string(&project),
             Err(FormatError::NonUnicodePath(refused)) if refused == path
@@ -535,6 +574,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let path = std::env::temp_dir()
                 .join(format!("tessera-document-{}-{name}", std::process::id()));
+
             fs::remove_dir_all(&path).ok();
             fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -558,17 +598,22 @@ mod tests {
     fn saving_replaces_the_file_atomically_and_opens_back() {
         let dir = ScratchDir::new("save");
         let path = dir.0.join("edit.tessera");
+
         fs::write(&path, "an older project").unwrap();
         save(&rich_project(), &path).unwrap();
+
         assert_eq!(dir.entries(), ["edit.tessera"]);
         assert_eq!(open(&path).unwrap(), rich_project());
+
         save(&golden_project(), &path).unwrap();
+
         assert_eq!(dir.entries(), ["edit.tessera"]);
         assert_eq!(fs::read_to_string(&path).unwrap(), GOLDEN_V1);
     }
 
     fn project_with_media(path: PathBuf) -> Project {
         let mut project = Project::new("Portable");
+
         project.add_asset(
             path,
             MediaInfo {
@@ -605,6 +650,7 @@ mod tests {
         let dir = ScratchDir::new("moved-media");
         let first = dir.0.join("first");
         let second = dir.0.join("second");
+
         fs::create_dir_all(&first).unwrap();
         fs::create_dir_all(&second).unwrap();
         save(
@@ -656,8 +702,10 @@ mod tests {
     fn a_project_saved_through_a_symlink_is_relative_to_the_file_it_points_at() {
         let dir = ScratchDir::new("symlink-media");
         let real = dir.0.join("real");
+
         fs::create_dir_all(&real).unwrap();
         symlink(real.join("edit.tessera"), dir.0.join("link.tessera")).unwrap();
+
         let project = project_with_media(real.join("a.mkv"));
 
         save(&project, &dir.0.join("link.tessera")).unwrap();
@@ -670,9 +718,12 @@ mod tests {
     fn a_failed_save_leaves_no_temporary_file() {
         let dir = ScratchDir::new("failed-save");
         let target = dir.0.join("taken");
+
         fs::create_dir(&target).unwrap();
         fs::write(target.join("inside"), "").unwrap();
+
         let error = save(&golden_project(), &target).unwrap_err();
+
         assert!(matches!(error, Error::Write { ref path, .. } if *path == target));
         assert_eq!(dir.entries(), ["taken"]);
     }
@@ -704,6 +755,7 @@ mod tests {
     fn saving_keeps_the_permissions_of_the_file_it_replaces() {
         let dir = ScratchDir::new("permissions");
         let path = dir.0.join("edit.tessera");
+
         fs::write(&path, "an older project").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
 
@@ -721,10 +773,13 @@ mod tests {
     fn saving_through_a_symlink_replaces_its_target_and_keeps_the_link() {
         let dir = ScratchDir::new("symlink");
         let projects = dir.0.join("projects");
+
         fs::create_dir(&projects).unwrap();
+
         let target = projects.join("edit.tessera");
         let link = dir.0.join("link.tessera");
         let hop = dir.0.join("hop.tessera");
+
         fs::write(&target, "an older project").unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
         symlink("projects/edit.tessera", &hop).unwrap();
@@ -743,6 +798,7 @@ mod tests {
     fn saving_through_a_dangling_symlink_creates_its_target() {
         let dir = ScratchDir::new("dangling-symlink");
         let link = dir.0.join("link.tessera");
+
         symlink("edit.tessera", &link).unwrap();
 
         save(&golden_project(), &link).unwrap();
@@ -759,6 +815,7 @@ mod tests {
         let dir = ScratchDir::new("symlink-loop");
         let first = dir.0.join("first.tessera");
         let second = dir.0.join("second.tessera");
+
         symlink(&second, &first).unwrap();
         symlink(&first, &second).unwrap();
 
@@ -773,14 +830,18 @@ mod tests {
         let dir = ScratchDir::new("open");
         let missing = dir.0.join("missing.tessera");
         let error = open(&missing).unwrap_err();
+
         assert!(matches!(
             error,
             Error::Read { ref path, ref source }
                 if *path == missing && source.kind() == io::ErrorKind::NotFound
         ));
         assert!(error.to_string().contains("missing.tessera"));
+
         let garbage = dir.0.join("garbage.tessera");
+
         fs::write(&garbage, "not a project").unwrap();
+
         assert!(matches!(
             open(&garbage),
             Err(Error::Format { path, source: FormatError::Syntax(_) }) if path == garbage

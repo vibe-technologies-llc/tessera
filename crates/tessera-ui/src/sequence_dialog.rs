@@ -38,6 +38,7 @@ impl SequenceSettingsDialog {
     pub fn new(settings: SequenceSettings, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let width = cx.new(|cx| TextField::new(settings.width.to_string(), "Width", cx));
         let height = cx.new(|cx| TextField::new(settings.height.to_string(), "Height", cx));
+
         let subscriptions = vec![
             cx.subscribe_in(&width, window, |dialog, _, event, window, cx| match event {
                 TextFieldEvent::Changed(_) => cx.notify(),
@@ -52,6 +53,7 @@ impl SequenceSettingsDialog {
                 TextFieldEvent::Cancelled => cx.emit(SequenceDialogEvent::Cancelled),
             }),
         ];
+
         width.update(cx, |field, cx| field.focus(window, cx));
         Self {
             width,

@@ -27,6 +27,7 @@ impl Thumb {
         if !(extent > visible && extent > 0.) {
             return None;
         }
+
         let size = ((visible / extent) as f32).clamp(MIN_THUMB_FRACTION, 1.);
         let start = ((offset / extent) as f32).clamp(0., 1. - size);
         Some(Self { start, size })
@@ -56,6 +57,7 @@ pub fn scrollbar(
             let Some(thumb) = thumb else {
                 return;
             };
+
             window.paint_quad(fill(bounds, theme::panel()));
             window.paint_quad(fill(thumb_bounds(bounds, axis, thumb), theme::border()));
             listen(panel, axis, bounds, hitbox, window, cx);
@@ -114,6 +116,7 @@ fn listen(
                 && hitbox.is_hovered(window)
             {
                 let fraction = fraction_along(bounds, axis, event.position);
+
                 panel.update(cx, |panel, cx| panel.press_scrollbar(axis, fraction, cx));
             }
         }
@@ -123,6 +126,7 @@ fn listen(
         move |event: &MouseMoveEvent, phase, _, cx| {
             if phase == DispatchPhase::Bubble && panel.read(cx).is_scrolling_with(axis) {
                 let fraction = fraction_along(bounds, axis, event.position);
+
                 panel.update(cx, |panel, cx| {
                     if event.dragging() {
                         panel.drag_scrollbar(axis, fraction, cx);

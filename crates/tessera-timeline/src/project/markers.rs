@@ -8,6 +8,7 @@ impl Project {
 
     pub fn add_marker(&mut self, time: Time, name: impl Into<String>) -> MarkerId {
         let id = self.next_ids.take_marker();
+
         self.insert_marker(Marker {
             id,
             time: time.max(Time::ZERO),
@@ -18,6 +19,7 @@ impl Project {
 
     pub fn move_marker(&mut self, id: MarkerId, time: Time) -> Result<(), EditError> {
         let marker = self.remove_marker(id)?;
+
         self.insert_marker(Marker {
             time: time.max(Time::ZERO),
             ..marker
@@ -35,6 +37,7 @@ impl Project {
             .iter_mut()
             .find(|marker| marker.id == id)
             .ok_or(EditError::UnknownMarker(id))?;
+
         marker.name = name.into();
         Ok(())
     }
@@ -60,6 +63,7 @@ impl Project {
 
     pub fn set_in_point(&mut self, time: Time) -> Result<(), EditError> {
         let time = time.max(Time::ZERO);
+
         if self.out_point.is_some_and(|out| time >= out) {
             return Err(EditError::InvalidInOut);
         }
@@ -69,6 +73,7 @@ impl Project {
 
     pub fn set_out_point(&mut self, time: Time) -> Result<(), EditError> {
         let time = time.max(Time::ZERO);
+
         if self.in_point.is_some_and(|start| time <= start) {
             return Err(EditError::InvalidInOut);
         }
@@ -85,6 +90,7 @@ impl Project {
         let index = self
             .markers
             .partition_point(|other| (other.time, other.id) <= (marker.time, marker.id));
+
         self.markers.insert(index, marker);
     }
 }
@@ -116,6 +122,7 @@ mod tests {
         );
 
         project.remove_marker(middle).unwrap();
+
         let again = project.add_marker(seconds(4), "again");
 
         assert_ne!(again, middle);
@@ -125,6 +132,7 @@ mod tests {
     #[test]
     fn moving_a_marker_reorders_it_and_renaming_keeps_its_place() {
         let mut project = Project::new("test");
+
         let first = project.add_marker(seconds(1), "a");
         let second = project.add_marker(seconds(2), "b");
 
@@ -151,6 +159,7 @@ mod tests {
     #[test]
     fn neighbouring_markers_skip_the_one_at_the_time() {
         let mut project = Project::new("test");
+
         for second in [2, 4, 6] {
             project.add_marker(seconds(second), "");
         }

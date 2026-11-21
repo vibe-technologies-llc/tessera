@@ -12,7 +12,7 @@ const SECONDS_PER_MINUTE: u64 = 60;
 const MINUTES_PER_HOUR: u64 = 60;
 const SECONDS_PER_HOUR: u64 = SECONDS_PER_MINUTE * MINUTES_PER_HOUR;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Timecode {
     pub negative: bool,
     pub hours: u64,
@@ -22,7 +22,7 @@ pub struct Timecode {
     pub drop_frame: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TimecodeField {
     Hours,
     Minutes,
@@ -117,6 +117,7 @@ impl Timecode {
         let total_seconds =
             total_minutes * u128::from(SECONDS_PER_MINUTE) + u128::from(self.seconds);
         let label = total_seconds * u128::from(nominal) + u128::from(self.frames);
+
         let magnitude = if drop_frame {
             self.without_dropped_labels(label, total_minutes, u64::from(nominal))?
         } else {
@@ -192,6 +193,7 @@ impl FromStr for Timecode {
 
 fn parse_field<T: FromStr>(text: &str, field: TimecodeField) -> Result<T, ParseTimecodeError> {
     let invalid = ParseTimecodeError::InvalidField(field);
+
     if !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(invalid);
     }

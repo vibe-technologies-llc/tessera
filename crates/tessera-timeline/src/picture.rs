@@ -2,7 +2,7 @@ use std::fmt;
 
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub struct Transform {
     pub x: i32,
     pub y: i32,
@@ -11,7 +11,7 @@ pub struct Transform {
     pub crop: Crop,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub struct Crop {
     pub left: u16,
     pub top: u16,
@@ -19,7 +19,7 @@ pub struct Crop {
     pub bottom: u16,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum TransformField {
     X,
     Y,
@@ -96,6 +96,7 @@ impl Transform {
             value.clamp(-i64::from(Self::MAX_OFFSET), i64::from(Self::MAX_OFFSET)) as i32
         };
         let mut changed = self;
+
         match field {
             TransformField::X => changed.x = offset(value),
             TransformField::Y => changed.y = offset(value),
@@ -105,6 +106,7 @@ impl Transform {
             }
             TransformField::Rotation => {
                 let turn = i64::from(Self::WHOLE_TURN);
+
                 changed.rotation = value.clamp(-turn, turn) as i32;
             }
             TransformField::CropLeft => {
@@ -174,7 +176,7 @@ impl Crop {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Opacity(u16);
 
 impl Opacity {

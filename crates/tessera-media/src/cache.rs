@@ -84,6 +84,7 @@ impl PoolState {
         else {
             return false;
         };
+
         self.used_bytes -= evicted;
         true
     }
@@ -101,6 +102,7 @@ impl PoolState {
 impl Owned {
     fn pop_oldest(&mut self) -> Option<usize> {
         let evicted = self.entries.pop_front()?.frame.bgra.len();
+
         self.used_bytes -= evicted;
         Some(evicted)
     }
@@ -109,6 +111,7 @@ impl Owned {
 impl FrameCache {
     pub fn new(pool: &Arc<FramePool>, limit_bytes: usize) -> Self {
         let owner = NEXT_OWNER.fetch_add(1, Ordering::Relaxed);
+
         pool.lock().owners.insert(
             owner,
             Owned {
@@ -124,15 +127,20 @@ impl FrameCache {
 
     pub fn get(&mut self, ts: i64) -> Option<Arc<VideoFrame>> {
         let mut pool = self.pool.lock();
+
         let tick = pool.next_tick();
         let owned = pool.owners.get_mut(&self.owner)?;
         let index = owned
             .entries
             .iter()
             .position(|entry| entry.span.contains(&ts))?;
+
         let mut entry = owned.entries.remove(index)?;
+
         entry.last_used = tick;
+
         let frame = entry.frame.clone();
+
         owned.entries.push_back(entry);
         Some(frame)
     }
@@ -148,17 +156,22 @@ impl FrameCache {
     pub fn insert(&mut self, span: Range<i64>, frame: Arc<VideoFrame>) {
         let size = frame.bgra.len();
         let mut pool = self.pool.lock();
+
         let capacity = pool.capacity_bytes;
         let tick = pool.next_tick();
         let Some(owned) = pool.owners.get_mut(&self.owner) else {
             return;
         };
+
         if size > owned.limit_bytes || size > capacity || span.is_empty() {
             return;
         }
+
         let mut released = 0;
+
         owned.entries.retain(|entry| {
             let overlaps = entry.span.start < span.end && span.start < entry.span.end;
+
             if overlaps {
                 released += entry.frame.bgra.len();
             }
@@ -170,7 +183,9 @@ impl FrameCache {
             frame,
             last_used: tick,
         });
+
         let over_limit = owned.used_bytes > owned.limit_bytes;
+
         pool.used_bytes = pool.used_bytes - released + size;
         if over_limit {
             while pool
@@ -185,10 +200,12 @@ impl FrameCache {
 
     pub fn clear(&mut self) {
         let mut pool = self.pool.lock();
+
         let Some(owned) = pool.owners.get_mut(&self.owner) else {
             return;
         };
         let released = owned.used_bytes;
+
         owned.entries.clear();
         owned.used_bytes = 0;
         pool.used_bytes -= released;
@@ -227,7 +244,9 @@ mod tests {
     fn lookups_fall_within_a_frame_span() {
         let mut cache = cache(100);
         let cached = frame(4);
+
         cache.insert(10..20, cached.clone());
+
         assert!(cache.get(9).is_none());
         assert!(Arc::ptr_eq(&cache.get(10).unwrap(), &cached));
         assert!(Arc::ptr_eq(&cache.get(19).unwrap(), &cached));
@@ -237,11 +256,13 @@ mod tests {
     #[test]
     fn least_recently_used_frames_are_evicted_first() {
         let mut cache = cache(12);
+
         cache.insert(0..1, frame(4));
         cache.insert(1..2, frame(4));
         cache.insert(2..3, frame(4));
         cache.get(0);
         cache.insert(3..4, frame(4));
+
         assert!(cache.get(0).is_some());
         assert!(cache.get(1).is_none());
         assert!(cache.get(2).is_some());
@@ -251,6 +272,7 @@ mod tests {
     #[test]
     fn asking_whether_a_frame_is_held_leaves_the_eviction_order_alone() {
         let mut cache = cache(8);
+
         cache.insert(0..1, frame(4));
         cache.insert(1..2, frame(4));
 
@@ -266,19 +288,27 @@ mod tests {
     #[test]
     fn frames_larger_than_the_capacity_are_not_kept() {
         let mut cache = cache(3);
+
         cache.insert(0..1, frame(4));
+
         assert!(cache.get(0).is_none());
     }
 
     #[test]
     fn overlapping_spans_replace_the_older_entry() {
         let mut cache = cache(8);
+
         cache.insert(0..i64::MAX, frame(4));
+
         let replacement = frame(4);
+
         cache.insert(0..10, replacement.clone());
+
         assert!(Arc::ptr_eq(&cache.get(5).unwrap(), &replacement));
         assert!(cache.get(10).is_none());
+
         cache.insert(10..20, frame(4));
+
         assert!(cache.get(5).is_some());
     }
 
@@ -326,6 +356,7 @@ mod tests {
         let pool = FramePool::new(100);
         let mut first = FrameCache::new(&pool, usize::MAX);
         let mut second = FrameCache::new(&pool, usize::MAX);
+
         first.insert(0..1, frame(4));
         second.insert(0..1, frame(6));
 

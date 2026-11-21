@@ -60,6 +60,7 @@ impl TextField {
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         let modifiers = keystroke.modifiers;
+
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
             return;
         }
@@ -132,6 +133,7 @@ mod tests {
     ) -> (gpui::Entity<TextField>, &'a mut VisualTestContext) {
         let value = value.to_owned();
         let (field, cx) = cx.add_window_view(|_, cx| TextField::new(value, "type here", cx));
+
         field.update_in(cx, |field, window, cx| field.focus(window, cx));
         (field, cx)
     }
@@ -147,6 +149,7 @@ mod tests {
                 sink.borrow_mut().push(event.clone());
             })
         });
+
         std::mem::forget(subscription);
         events
     }
@@ -154,6 +157,7 @@ mod tests {
     #[gpui::test]
     fn typing_appends_and_backspace_removes(cx: &mut TestAppContext) {
         let (field, cx) = field_in_window(cx, "ab");
+
         let events = events_of(&field, cx);
 
         cx.simulate_keystrokes("c space d");
@@ -169,6 +173,7 @@ mod tests {
     #[gpui::test]
     fn enter_submits_and_escape_cancels(cx: &mut TestAppContext) {
         let (field, cx) = field_in_window(cx, "name");
+
         let events = events_of(&field, cx);
 
         cx.simulate_keystrokes("enter escape");
@@ -185,6 +190,7 @@ mod tests {
     #[gpui::test]
     fn modified_keys_are_left_to_the_shortcuts(cx: &mut TestAppContext) {
         let (field, cx) = field_in_window(cx, "");
+
         let events = events_of(&field, cx);
 
         cx.simulate_keystrokes("ctrl-a");

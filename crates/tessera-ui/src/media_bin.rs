@@ -185,6 +185,7 @@ fn visible_assets(assets: &[Asset], query: &str, order: SortOrder) -> Vec<AssetI
             needle.is_empty() || file_name(&asset.path).to_lowercase().contains(&needle)
         })
         .collect();
+
     match order {
         SortOrder::Added => {}
         SortOrder::Name => matching.sort_by_key(|asset| file_name(&asset.path).to_lowercase()),
@@ -228,11 +229,13 @@ pub struct MediaBin {
 impl MediaBin {
     pub fn new(editor: ProjectEditor, cx: &mut Context<Self>) -> Self {
         let project = editor.project().clone();
+
         cx.observe(&project, |bin, _, cx| {
             bin.sync_assets(cx);
             cx.notify();
         })
         .detach();
+
         let mut bin = Self {
             editor,
             project,
@@ -251,6 +254,7 @@ impl MediaBin {
             running: 0,
             generation: 0,
         };
+
         bin.sync_assets(cx);
         bin
     }
@@ -261,6 +265,7 @@ impl MediaBin {
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let field = self.search_field(window, cx);
+
         field.update(cx, |field, cx| field.focus(window, cx));
     }
 
@@ -268,7 +273,9 @@ impl MediaBin {
         if let Some(field) = &self.search {
             return field.clone();
         }
+
         let field = cx.new(|cx| TextField::new("", "Search media", cx));
+
         self.search_subscription = Some(cx.subscribe_in(
             &field,
             window,
@@ -319,9 +326,11 @@ impl MediaBin {
             .filter(gone)
             .collect();
         let mut wanted = Vec::new();
+
         for asset in project.assets.iter() {
             let video = asset.info.default_video();
             let thumbnail_stale = self.thumbnail_requested.get(&asset.id) != Some(&asset.path);
+
             if let Some(video) = video.filter(|_| thumbnail_stale) {
                 wanted.push(Job::Thumbnail {
                     id: asset.id,
@@ -370,11 +379,15 @@ impl MediaBin {
             let Some(job) = self.waiting.pop_front() else {
                 break;
             };
+
             self.running += 1;
+
             let generation = self.generation;
             let finished = cx.background_spawn(async move { job.run() });
+
             cx.spawn(async move |this, cx| {
                 let finished = finished.await;
+
                 this.update(cx, |bin, cx| {
                     if bin.generation == generation {
                         bin.running -= 1;
@@ -446,10 +459,12 @@ impl MediaBin {
             multiple: true,
             prompt: Some("Import".into()),
         });
+
         cx.spawn(async move |this, cx| {
             let Ok(chosen) = chosen.await else {
                 return;
             };
+
             this.update(cx, |bin, cx| match chosen {
                 Ok(Some(paths)) => bin.import(paths, cx),
                 Ok(None) => {}
@@ -469,6 +484,7 @@ impl MediaBin {
             if self.probing.contains(&path) || self.already_imported(&path, None, cx) {
                 continue;
             }
+
             let job = if path.is_dir() {
                 Job::Scan(path.clone())
             } else if is_importable_file(&path) {
@@ -477,6 +493,7 @@ impl MediaBin {
                 self.fail(file_name(&path), UNSUPPORTED_FILE.into(), cx);
                 continue;
             };
+
             self.probing.push(path);
             self.waiting.push_back(job);
         }
@@ -541,6 +558,7 @@ impl MediaBin {
             multiple: false,
             prompt: Some("Relink".into()),
         });
+
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = chosen.await else {
                 return;
@@ -623,6 +641,7 @@ impl MediaBin {
         let hidden = self.failures.len().saturating_sub(MAX_FAILURE_LINES);
         let detail =
             |text: SharedString| div().text_xs().text_color(theme::text_muted()).child(text);
+
         let lines: Vec<AnyElement> = match self.failures.len() {
             1 => vec![detail(first.reason.clone()).into_any_element()],
             _ => shown
@@ -658,6 +677,7 @@ impl MediaBin {
     fn body(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let failures = self.failure_row(cx);
         let assets = &self.project.read(cx).assets;
+
         if assets.is_empty() && self.probing.is_empty() && failures.is_none() {
             return vec![
                 div()
@@ -667,9 +687,11 @@ impl MediaBin {
                     .into_any_element(),
             ];
         }
+
         let used = used_assets(self.project.read(cx));
         let held = self.project.read(cx).assets.clone();
         let shown = visible_assets(&held, &self.query, self.sort);
+
         let nothing_matches = !held.is_empty() && shown.is_empty();
         let held: Vec<&Asset> = shown
             .iter()
@@ -711,6 +733,7 @@ impl Render for MediaBin {
                 tracing::warn!(%error, "failed to release a thumbnail");
             }
         }
+
         let search = self.search_field(window, cx);
         let sort = self.sort;
         let body = self.body(cx);
@@ -842,6 +865,7 @@ fn asset_row(
     } else {
         None
     };
+
     let actions = div()
         .flex_none()
         .flex()
@@ -910,6 +934,7 @@ fn describe(info: &MediaInfo) -> String {
             channel_label(audio.channels.get())
         )
     });
+
     let parts: Vec<String> = video.into_iter().chain(audio).collect();
     if parts.is_empty() {
         "no streams".to_owned()
@@ -957,6 +982,7 @@ fn thumbnail_frame(asset: &Asset, thumbnail: Option<&Arc<RenderImage>>) -> impl 
 
 fn media_files_under(folder: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
+
     collect_media_files(folder, MAX_FOLDER_DEPTH, &mut found);
     found.sort();
     found
@@ -1087,10 +1113,12 @@ mod tests {
     #[gpui::test]
     fn a_replaced_project_drops_the_old_thumbnails_and_imports(cx: &mut TestAppContext) {
         let mut first = Project::new("first");
+
         let old = first.add_asset("/missing/old.mkv".into(), video_info());
         let project = cx.new(|_| first);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
+
         bin.update(cx, |bin, cx| {
             bin.thumbnails.insert(old, blank_thumbnail());
             bin.probing.push("/missing/late.mkv".into());
@@ -1098,6 +1126,7 @@ mod tests {
         });
 
         let mut second = Project::new("second");
+
         second.add_asset("/missing/new.mkv".into(), video_info());
         second.add_asset("/missing/new.opus".into(), audio_info());
         bin.update(cx, |bin, cx| {
@@ -1109,6 +1138,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert!(bin.thumbnails.is_empty());
             assert!(bin.probing.is_empty());
             assert!(bin.failures.is_empty());
@@ -1119,6 +1149,7 @@ mod tests {
 
     fn scratch_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("tessera-bin-{}-{name}", std::process::id()));
+
         fs::remove_dir_all(&dir).ok();
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1130,6 +1161,7 @@ mod tests {
             .iter()
             .map(|failure| failure.source.to_string())
             .collect();
+
         sources.sort();
         sources
     }
@@ -1145,6 +1177,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.failures.len(), 1);
             assert!(bin.probing.is_empty());
             assert!(bin.waiting.is_empty());
@@ -1164,6 +1197,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.running, MAX_RUNNING_JOBS);
             assert_eq!(bin.waiting.len(), 10 - MAX_RUNNING_JOBS);
         });
@@ -1172,6 +1206,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.running, 0);
             assert!(bin.waiting.is_empty() && bin.probing.is_empty());
             assert_eq!(bin.failures.len(), 10);
@@ -1181,10 +1216,12 @@ mod tests {
     #[gpui::test]
     fn a_dropped_folder_imports_the_media_files_inside_it(cx: &mut TestAppContext) {
         let folder = scratch_dir("folder");
+
         fs::create_dir_all(folder.join("nested")).unwrap();
         for file in ["a.mkv", "notes.txt", "nested/b.WAV", "nested/cover.jpg"] {
             fs::write(folder.join(file), "").unwrap();
         }
+
         let project = cx.new(|_| Project::new("test"));
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
@@ -1194,6 +1231,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(failure_sources(bin), ["a.mkv", "b.WAV"]);
             assert!(bin.probing.is_empty());
         });
@@ -1214,6 +1252,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(failure_sources(bin), ["archive", "notes.txt"]);
             assert_eq!(
                 bin.probing,
@@ -1248,6 +1287,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert!(bin.probing.is_empty());
             assert_eq!(bin.project.read(cx).assets.len(), 1);
         });
@@ -1258,13 +1298,18 @@ mod tests {
         let dir = scratch_dir("symlink");
         let real = dir.join("real.mkv");
         let link = dir.join("link.mkv");
+
         fs::write(&real, "").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
+
         let mut project = Project::new("test");
+
         project.add_asset(link, video_info());
+
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
+
         cx.run_until_parked();
 
         bin.update(cx, |bin, cx| {
@@ -1291,9 +1336,11 @@ mod tests {
             let id = bin.editor.perform(Command::ImportMedia, cx, |project| {
                 project.add_asset("/missing/a.mkv".into(), video_info())
             });
+
             bin.thumbnails.insert(id, blank_thumbnail());
             id
         });
+
         cx.run_until_parked();
 
         cx.read(|cx| assert!(bin.read(cx).thumbnail_requested.contains_key(&id)));
@@ -1303,6 +1350,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert!(!bin.thumbnails.contains_key(&id));
             assert!(!bin.thumbnail_requested.contains_key(&id));
         });
@@ -1330,10 +1378,12 @@ mod tests {
     #[gpui::test]
     fn thumbnails_land_only_on_the_asset_they_were_decoded_for(cx: &mut TestAppContext) {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("/missing/a.mkv".into(), video_info());
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
+
         bin.update(cx, |bin, cx| {
             bin.finish_thumbnail(
                 asset,
@@ -1348,7 +1398,9 @@ mod tests {
                 cx,
             );
         });
+
         assert!(cx.read(|cx| bin.read(cx).thumbnails.is_empty()));
+
         bin.update(cx, |bin, cx| {
             bin.finish_thumbnail(
                 asset,
@@ -1357,12 +1409,14 @@ mod tests {
                 cx,
             );
         });
+
         assert!(cx.read(|cx| bin.read(cx).thumbnails.contains_key(&asset)));
     }
 
     #[test]
     fn durations_round_to_the_nearest_second() {
         let label = |flicks| duration_label(Time::from_flicks(flicks));
+
         assert_eq!(label(0), "0:00");
         assert_eq!(label(FLICKS_PER_SECOND / 2 - 1), "0:00");
         assert_eq!(label(FLICKS_PER_SECOND / 2), "0:01");
@@ -1378,7 +1432,9 @@ mod tests {
         assert_eq!(describe(&MediaInfo::default()), "no streams");
 
         let mut both = video_info();
+
         both.streams.extend(audio_info().streams);
+
         assert_eq!(describe(&both), "640×360 h264 · opus 48 kHz stereo");
     }
 
@@ -1393,9 +1449,12 @@ mod tests {
     #[gpui::test]
     fn removing_an_asset_in_use_is_refused_and_an_unused_one_goes(cx: &mut TestAppContext) {
         let mut project = Project::new("test");
+
         let used = project.add_asset("/missing/used.mkv".into(), video_info());
         let spare = project.add_asset("/missing/spare.mkv".into(), video_info());
+
         project.place_clip(used, 0, Time::ZERO).unwrap();
+
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
@@ -1404,6 +1463,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.failures.len(), 1);
             assert!(bin.project.read(cx).asset(used).is_some());
         });
@@ -1416,10 +1476,13 @@ mod tests {
     #[gpui::test]
     fn pruning_removes_every_unused_asset_and_can_be_undone(cx: &mut TestAppContext) {
         let mut project = Project::new("test");
+
         let used = project.add_asset("/missing/used.mkv".into(), video_info());
+
         project.add_asset("/missing/spare.mkv".into(), video_info());
         project.add_asset("/missing/other.opus".into(), audio_info());
         project.place_clip(used, 0, Time::ZERO).unwrap();
+
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
@@ -1437,8 +1500,11 @@ mod tests {
     fn media_that_is_not_on_disk_is_marked_missing(cx: &mut TestAppContext) {
         let dir = scratch_dir("presence");
         let present = dir.join("here.mkv");
+
         fs::write(&present, "").unwrap();
+
         let mut project = Project::new("test");
+
         let here = project.add_asset(present.clone(), audio_info());
         let gone = project.add_asset(dir.join("gone.mkv"), audio_info());
         let project = cx.new(|_| project);
@@ -1449,6 +1515,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.presence[&here].present, Some(true));
             assert_eq!(bin.presence[&gone].present, Some(false));
         });
@@ -1458,10 +1525,12 @@ mod tests {
     #[gpui::test]
     fn a_relinked_asset_is_checked_and_decoded_again(cx: &mut TestAppContext) {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("/missing/old.mkv".into(), video_info());
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
+
         cx.run_until_parked();
 
         bin.update(cx, |bin, cx| {
@@ -1473,6 +1542,7 @@ mod tests {
         cx.read(|cx| {
             let bin = bin.read(cx);
             let path = std::path::PathBuf::from("/missing/new.mkv");
+
             assert_eq!(bin.project.read(cx).asset(asset).unwrap().path, path);
             assert_eq!(bin.presence[&asset].path, path);
             assert_eq!(bin.thumbnail_requested[&asset], path);
@@ -1483,8 +1553,11 @@ mod tests {
     #[gpui::test]
     fn media_that_cannot_stand_in_for_the_old_is_refused_on_relink(cx: &mut TestAppContext) {
         let mut project = Project::new("test");
+
         let asset = project.add_asset("/missing/old.mkv".into(), video_info());
+
         project.place_clip(asset, 0, Time::ZERO).unwrap();
+
         let project = cx.new(|_| project);
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
@@ -1495,6 +1568,7 @@ mod tests {
 
         cx.read(|cx| {
             let bin = bin.read(cx);
+
             assert_eq!(bin.failures.len(), 1);
             assert_eq!(
                 bin.project.read(cx).asset(asset).unwrap().path,
@@ -1542,6 +1616,7 @@ mod tests {
         let project = cx.new(|_| Project::new("test"));
         let (bin, cx) =
             cx.add_window_view(|_, cx| MediaBin::new(ProjectEditor::new(project, cx), cx));
+
         bin.update_in(cx, |bin, window, cx| bin.focus_search(window, cx));
 
         cx.simulate_keystrokes("c i t");

@@ -115,18 +115,24 @@ impl Dialog {
 impl Workspace {
     pub fn new(project: Entity<Project>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
+
         window.focus(&focus_handle, cx);
+
         let playhead = cx.new(|cx| Playhead::new(project.clone(), cx));
         let editor = ProjectEditor::new(project.clone(), cx);
+
         cx.observe_in(editor.history(), window, |workspace, _, window, cx| {
             window.set_window_title(&workspace.title(cx));
         })
         .detach();
+
         let this = cx.entity().downgrade();
+
         window.on_window_should_close(cx, move |window, cx| {
             this.update(cx, |workspace, cx| workspace.should_close(window, cx))
                 .unwrap_or(true)
         });
+
         let autosave = cx
             .try_global::<AutosaveDirectory>()
             .map(|directory| Slot::claim(&directory.0));
@@ -145,11 +151,14 @@ impl Workspace {
         let inspector_focus_return = focus_handle.clone();
         let timeline = cx.new(|cx| {
             let mut timeline = TimelinePanel::new(editor.clone(), playhead.clone(), cx);
+
             timeline.return_focus_to(timeline_focus_return);
             timeline
         });
+
         let inspector = cx.new(|cx| {
             let mut inspector = Inspector::new(editor.clone(), timeline.clone(), cx);
+
             inspector.return_focus_to(inspector_focus_return);
             inspector
         });
@@ -157,6 +166,7 @@ impl Workspace {
             focus_handle,
             media_bin: cx.new(|cx| {
                 let mut bin = MediaBin::new(editor.clone(), cx);
+
                 bin.return_focus_to(bin_focus_return);
                 bin
             }),
@@ -182,18 +192,24 @@ impl Workspace {
             return;
         };
         let history = self.editor.history().read(cx);
+
         if history.is_saved() {
             self.discard_autosave(cx);
             return;
         }
+
         let revision = history.revision();
+
         if self.autosaved == Some(revision) {
             return;
         }
         self.autosaved = Some(revision);
+
         let project = self.project().read(cx).clone();
         let file = self.file.clone();
+
         let mut writing = self.queue_file_io(cx, move || slot.write(&project, file.as_deref()));
+
         cx.spawn(async move |this, cx| {
             if let Ok(Err(error)) = writing.result().await {
                 tracing::warn!(%error, "could not autosave the project");
@@ -227,10 +243,12 @@ impl Workspace {
             let recovered = orphan.recover();
             Some((orphan, recovered))
         });
+
         cx.spawn_in(window, async move |this, cx| {
             let Some((orphan, recovered)) = found.await else {
                 return;
             };
+
             let project = match recovered {
                 Ok(project) => project,
                 Err(error) => {
@@ -298,11 +316,15 @@ impl Workspace {
                 window.set_window_title(&self.title(cx));
             }
         }
+
         let Some(slot) = self.autosave.clone() else {
             return;
         };
+
         self.autosaved = Some(self.editor.revision(cx));
+
         let mut adopting = self.queue_file_io(cx, move || slot.adopt(&orphan));
+
         cx.spawn(async move |_, _| {
             if let Ok(Err(error)) = adopting.result().await {
                 tracing::warn!(%error, "could not take over the recovered autosave");
@@ -315,6 +337,7 @@ impl Workspace {
         if self.dialog.is_some() {
             return;
         }
+
         let settings = self.project().read(cx).settings;
         let dialog = cx.new(|cx| SequenceSettingsDialog::new(settings, window, cx));
         let subscription = cx.subscribe_in(&dialog, window, |workspace, _, event, window, cx| {
@@ -327,6 +350,7 @@ impl Workspace {
             }
             workspace.close_dialog(window, cx);
         });
+
         self.dialog = Some((Dialog::SequenceSettings(dialog), subscription));
         cx.notify();
     }
@@ -335,6 +359,7 @@ impl Workspace {
         if self.dialog.is_some() {
             return;
         }
+
         let paths = cx.default_global::<RecentProjects>().paths().to_vec();
         let dialog = cx.new(|cx| RecentProjectsDialog::new(paths, window, cx));
         let subscription = cx.subscribe_in(&dialog, window, |workspace, _, event, window, cx| {
@@ -343,6 +368,7 @@ impl Workspace {
                 workspace.open_from(path.clone(), window, cx);
             }
         });
+
         self.dialog = Some((Dialog::RecentProjects(dialog), subscription));
         cx.notify();
     }
@@ -351,8 +377,10 @@ impl Workspace {
         if self.dialog.is_some() || self.export.is_some() {
             return;
         }
+
         let project = self.project().read(cx).clone();
         let preset = self.export_preset;
+
         let dialog = cx.new(|cx| ExportDialog::new(project, preset, window, cx));
         let subscription = cx.subscribe_in(&dialog, window, |workspace, _, event, window, cx| {
             workspace.close_dialog(window, cx);
@@ -361,6 +389,7 @@ impl Workspace {
                 workspace.prompt_export(preset, span, window, cx);
             }
         });
+
         self.dialog = Some((Dialog::Export(dialog), subscription));
         cx.notify();
     }
@@ -378,7 +407,9 @@ impl Workspace {
             .as_deref()
             .and_then(|file| file.parent())
             .map_or_else(default_directory, ToOwned::to_owned);
+
         let chosen = cx.prompt_for_new_path(&directory, Some(&suggested_name));
+
         cx.spawn_in(window, async move |this, cx| {
             let Ok(chosen) = chosen.await else {
                 return;
@@ -400,6 +431,7 @@ impl Workspace {
                 }
             };
             let target = with_extension(chosen.clone(), preset.extension());
+
             if target != chosen && target.exists() {
                 let Ok(answer) = this.update_in(cx, |_, window, cx| {
                     window.prompt(
@@ -437,6 +469,7 @@ impl Workspace {
         if self.export.is_some() {
             return;
         }
+
         let project = self.project().read(cx).clone();
         let control = Arc::new(Control::default());
         let exporting = cx.background_spawn({
@@ -454,6 +487,7 @@ impl Workspace {
                 }
             }
         });
+
         tracing::info!(path = %path.display(), preset = %preset.label(), "export started");
         self.export = Some(ExportJob {
             path,
@@ -463,6 +497,7 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let exported = exporting.await;
+
             this.update_in(cx, |workspace, window, cx| {
                 workspace.export = None;
                 cx.notify();
@@ -474,6 +509,7 @@ impl Workspace {
                             encoder = exported.video_encoder,
                             "export finished"
                         );
+
                         let detail = format!(
                             "{} frames, encoded with {} ({}) and {}.",
                             exported.frames,
@@ -481,6 +517,7 @@ impl Workspace {
                             exported.backend.label(),
                             exported.audio_encoder
                         );
+
                         drop(window.prompt(
                             PromptLevel::Info,
                             &format!("Exported “{}”", file_name(&exported.path)),
@@ -513,6 +550,7 @@ impl Workspace {
         let export = self.export.as_ref()?;
         let progress = export.control.progress();
         let cancelling = export.control.is_cancelled();
+
         let label = if cancelling {
             format!("Cancelling the export of {}", file_name(&export.path))
         } else {
@@ -576,6 +614,7 @@ impl Workspace {
         }
         self.asking_to_discard = true;
         window.activate_window();
+
         let answer = window.prompt(
             PromptLevel::Warning,
             &format!("Save the changes to “{}”?", self.name(cx)),
@@ -611,7 +650,9 @@ impl Workspace {
         if self.editor.history().read(cx).is_saved() {
             return true;
         }
+
         let confirming = self.confirm_discard(window, cx);
+
         cx.spawn_in(window, async move |_, cx| {
             if confirming.await {
                 cx.update(|window, _| window.remove_window()).ok();
@@ -662,9 +703,11 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let target = with_project_extension(chosen.clone());
+
         if target == chosen || !target.exists() {
             return self.save_to(target, window, cx);
         }
+
         let answer = window.prompt(
             PromptLevel::Warning,
             &format!("“{}” already exists. Replace it?", file_name(&target)),
@@ -687,6 +730,7 @@ impl Workspace {
 
     fn new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let confirming = self.confirm_discard(window, cx);
+
         cx.spawn_in(window, async move |this, cx| {
             if !confirming.await {
                 return;
@@ -743,10 +787,12 @@ impl Workspace {
             multiple: false,
             prompt: Some("Open".into()),
         });
+
         cx.spawn_in(window, async move |this, cx| {
             let Ok(chosen) = chosen.await else {
                 return;
             };
+
             this.update_in(cx, |workspace, window, cx| match chosen {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.into_iter().next() {
@@ -771,6 +817,7 @@ impl Workspace {
             let path = path.clone();
             move || tessera_document::open(&path)
         });
+
         cx.spawn_in(window, async move |this, cx| {
             let project = match opening.result().await {
                 Ok(Ok(project)) => project,
@@ -784,12 +831,15 @@ impl Workspace {
                 }
                 Err(oneshot::Canceled) => return,
             };
+
             drop(opening);
+
             let Ok(confirming) = this.update_in(cx, |workspace, window, cx| {
                 workspace.confirm_discard(window, cx)
             }) else {
                 return;
             };
+
             if !confirming.await {
                 return;
             }
@@ -811,6 +861,7 @@ impl Workspace {
         let (sender, result) = oneshot::channel();
         let (handled, awaiting_handling) = oneshot::channel::<()>();
         let previous = self.file_io.clone();
+
         self.file_io = cx
             .background_spawn(async move {
                 previous.await;
@@ -1092,7 +1143,9 @@ fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     if path.extension() == Some(OsStr::new(extension)) {
         return path;
     }
+
     let mut path = path.into_os_string();
+
     path.push(format!(".{extension}"));
     path.into()
 }
@@ -1126,6 +1179,7 @@ mod tests {
         let height = cx.update(|window, _| window.viewport_size().height);
         let y = height - px(TIMELINE_HEIGHT) + px(V1_BELOW_TIMELINE_TOP);
         let x = px(LANES_LEFT + seconds * ONE_SECOND);
+
         cx.simulate_click(point(x, y), Modifiers::none());
     }
 
@@ -1140,7 +1194,9 @@ mod tests {
                 NonZero::new(1080).unwrap(),
             ))],
         };
+
         let asset = project.add_asset(media.into(), info);
+
         for seconds in [1, 10] {
             project
                 .place_clip(asset, 0, Time::from_seconds(seconds))
@@ -1152,34 +1208,47 @@ mod tests {
     #[gpui::test]
     fn editing_keys_reach_the_timeline(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
         let playhead = cx.read(|cx| workspace.read(cx).playhead.clone());
+
         playhead.update(cx, |playhead, cx| {
             playhead.seek(Time::from_seconds(4), cx);
         });
+
         let seconds = |values: &[i64]| -> Vec<Time> {
             values.iter().copied().map(Time::from_seconds).collect()
         };
 
         cx.simulate_keystrokes("ctrl-k");
+
         assert_eq!(starts(&workspace, cx), seconds(&[1, 4, 10]));
 
         click_v1(cx, 5.);
         cx.simulate_keystrokes("delete");
+
         assert_eq!(starts(&workspace, cx), seconds(&[1, 10]));
 
         click_v1(cx, 2.);
         cx.simulate_keystrokes("shift-backspace");
+
         assert_eq!(starts(&workspace, cx), seconds(&[7]));
 
         cx.simulate_keystrokes("ctrl-z");
+
         assert_eq!(starts(&workspace, cx), seconds(&[1, 10]));
+
         cx.simulate_keystrokes("ctrl-z");
+
         assert_eq!(starts(&workspace, cx), seconds(&[1, 4, 10]));
+
         cx.simulate_keystrokes("ctrl-shift-z");
+
         assert_eq!(starts(&workspace, cx), seconds(&[1, 10]));
+
         cx.simulate_keystrokes("ctrl-y");
+
         assert_eq!(starts(&workspace, cx), seconds(&[7]));
     }
 
@@ -1189,6 +1258,7 @@ mod tests {
         fn new(name: &str) -> Self {
             let path =
                 std::env::temp_dir().join(format!("tessera-ui-{}-{name}", std::process::id()));
+
             std::fs::remove_dir_all(&path).ok();
             std::fs::create_dir_all(&path).unwrap();
             Self(path)
@@ -1208,6 +1278,7 @@ mod tests {
     #[gpui::test]
     fn saving_then_opening_replaces_the_project_in_place(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("save-open");
         let path = dir.0.join("cut.tessera");
         let saved = sample_project("Cut", "/media/cut.mkv");
@@ -1219,18 +1290,23 @@ mod tests {
             workspace.save_to(path.clone(), window, cx).detach();
         });
         cx.run_until_parked();
+
         assert_eq!(cx.window_title().as_deref(), Some("cut.tessera — Tessera"));
         assert_eq!(tessera_document::open(&path).unwrap(), saved);
 
         let other = sample_project("Other", "/media/other.mkv");
+
         workspace.update(cx, |workspace, cx| {
             workspace.replace_project(other.clone(), cx);
         });
+
         let playhead = cx.read(|cx| workspace.read(cx).playhead.clone());
+
         playhead.update(cx, |playhead, cx| playhead.seek(Time::from_seconds(4), cx));
         cx.simulate_keystrokes("ctrl-k");
         click_v1(cx, 2.);
         cx.simulate_keystrokes("l");
+
         assert_eq!(starts(&workspace, cx), [1, 4, 10].map(Time::from_seconds));
 
         workspace.update_in(cx, |workspace, window, cx| {
@@ -1239,23 +1315,31 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_prompt_answer("Don't Save");
         cx.run_until_parked();
+
         assert_eq!(current(&workspace, cx), saved);
         assert_eq!(cx.read(|cx| workspace.read(cx).project().clone()), project);
+
         let time_and_speed = |cx: &mut VisualTestContext| {
             cx.read(|cx| {
                 let playhead = playhead.read(cx);
                 (playhead.time(), playhead.speed())
             })
         };
+
         assert_eq!(time_and_speed(cx), (Time::ZERO, Speed::PAUSED));
+
         cx.simulate_keystrokes("ctrl-z");
+
         assert_eq!(current(&workspace, cx), saved);
+
         cx.simulate_keystrokes("delete");
+
         assert_eq!(current(&workspace, cx), saved);
 
         std::fs::remove_file(&path).unwrap();
         cx.simulate_keystrokes("ctrl-s");
         cx.run_until_parked();
+
         assert_eq!(tessera_document::open(&path).unwrap(), saved);
     }
 
@@ -1266,6 +1350,7 @@ mod tests {
     #[gpui::test]
     fn a_saved_project_reopens_from_the_recent_list(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("recent");
         let (first, second) = (dir.0.join("first.tessera"), dir.0.join("second.tessera"));
         let saved = sample_project("First", "/media/first.mkv");
@@ -1323,10 +1408,14 @@ mod tests {
     #[gpui::test]
     fn unsaved_changes_are_autosaved_until_they_are_saved_or_discarded(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("autosave");
+
         cx.update(|cx| cx.set_global(AutosaveDirectory(dir.0.join("autosave"))));
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         let autosave = autosave_path(&workspace, cx);
         let autosave_now = |cx: &mut VisualTestContext| {
             workspace.update(cx, Workspace::autosave);
@@ -1346,6 +1435,7 @@ mod tests {
         );
 
         let path = dir.0.join("cut.tessera");
+
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.save_to(path.clone(), window, cx).detach();
         });
@@ -1369,13 +1459,18 @@ mod tests {
     #[gpui::test]
     fn changes_left_by_a_crashed_session_can_be_recovered(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("recovery");
         let directory = dir.0.join("autosave");
+
         cx.update(|cx| cx.set_global(AutosaveDirectory(directory.clone())));
+
         let lost = sample_project("Lost", "/media/lost.mkv");
         let file = dir.0.join("lost.tessera");
         let crashed = Slot::named(&directory, &format!("{}-0", u32::MAX - 1));
+
         crashed.write(&lost, Some(&file)).unwrap();
+
         let project = cx.new(|_| Project::new(NEW_PROJECT_NAME));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1396,13 +1491,17 @@ mod tests {
 
     fn fixture_project(fixture: &tessera_media::fixture::Fixture) -> Project {
         let mut project = Project::new("Exported");
+
         let mut settings = project.settings;
+
         settings.width = NonZero::new(tessera_media::fixture::WIDTH).unwrap();
         settings.height = NonZero::new(tessera_media::fixture::HEIGHT).unwrap();
         settings.frame_rate = tessera_media::fixture::FRAME_RATE;
         project.set_settings(settings);
+
         let info = tessera_media::probe(fixture.path()).unwrap();
         let asset = project.add_asset(fixture.path().to_owned(), info);
+
         project.place_linked(asset, 0, Time::ZERO).unwrap();
         project
     }
@@ -1410,6 +1509,7 @@ mod tests {
     #[gpui::test]
     fn an_export_runs_in_the_background_and_reports_when_it_is_done(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("export");
         let path = dir.0.join("cut.mp4");
         let source = tessera_media::fixture::Fixture::generate("ui-export");
@@ -1430,6 +1530,7 @@ mod tests {
         assert!(cx.read(|cx| workspace.read(cx).export.is_none()));
 
         cx.simulate_prompt_answer("OK");
+
         let info = tessera_media::probe(&path).unwrap();
 
         assert_eq!(info.video().count(), 1);
@@ -1439,6 +1540,7 @@ mod tests {
     #[gpui::test]
     fn a_cancelled_export_leaves_nothing_behind(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("export-cancel");
         let path = dir.0.join("cut.mp4");
         let source = tessera_media::fixture::Fixture::generate("ui-export-cancel");
@@ -1459,8 +1561,10 @@ mod tests {
     #[gpui::test]
     fn ctrl_e_opens_the_export_dialog_with_the_last_format(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         workspace.update(cx, |workspace, _| {
             workspace.export_preset = Preset::ALL[4];
         });
@@ -1482,6 +1586,7 @@ mod tests {
     #[gpui::test]
     fn saves_and_opens_run_in_the_order_they_were_asked_for(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("file-io-order");
         let path = dir.0.join("cut.tessera");
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
@@ -1494,7 +1599,9 @@ mod tests {
 
         save(cx);
         split_at(&workspace, 4, cx);
+
         let edited = current(&workspace, cx);
+
         save(cx);
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.open_from(path.clone(), window, cx);
@@ -1512,6 +1619,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("saved-revision");
         let path = dir.0.join("cut.tessera");
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
@@ -1545,16 +1653,20 @@ mod tests {
     #[gpui::test]
     fn a_file_that_fails_to_open_is_reported_and_changes_nothing(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("open-failure");
         let missing = dir.0.join("missing.tessera");
         let kept = sample_project("Kept", "/media/kept.mkv");
         let project = cx.new(|_| kept.clone());
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.open_from(missing.clone(), window, cx);
         });
         cx.run_until_parked();
+
         let (message, detail) = cx.pending_prompt().unwrap();
+
         assert_eq!(message, "Could not open the project");
         assert!(detail.contains("missing.tessera"), "{detail}");
         assert_eq!(current(&workspace, cx), kept);
@@ -1563,6 +1675,7 @@ mod tests {
 
     fn split_at(workspace: &Entity<Workspace>, seconds: i64, cx: &mut VisualTestContext) {
         let playhead = cx.read(|cx| workspace.read(cx).playhead.clone());
+
         playhead.update(cx, |playhead, cx| {
             playhead.seek(Time::from_seconds(seconds), cx)
         });
@@ -1572,6 +1685,7 @@ mod tests {
     #[gpui::test]
     fn closing_asks_before_discarding_unsaved_changes(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1590,6 +1704,7 @@ mod tests {
         assert_eq!(starts(&workspace, cx), [1, 4, 10].map(Time::from_seconds));
 
         assert!(!cx.simulate_close());
+
         cx.simulate_prompt_answer("Don't Save");
         cx.run_until_parked();
 
@@ -1599,6 +1714,7 @@ mod tests {
     #[gpui::test]
     fn closing_a_saved_project_asks_nothing(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (_workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1609,11 +1725,14 @@ mod tests {
     #[gpui::test]
     fn opening_asks_before_replacing_unsaved_changes(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("open-unsaved");
         let current_path = dir.0.join("cut.tessera");
         let other_path = dir.0.join("other.tessera");
         let other = sample_project("Other", "/media/other.mkv");
+
         tessera_document::save(&other, &other_path).unwrap();
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1622,6 +1741,7 @@ mod tests {
         });
         cx.run_until_parked();
         split_at(&workspace, 4, cx);
+
         let edited = current(&workspace, cx);
         let open_other = |cx: &mut VisualTestContext| {
             workspace.update_in(cx, |workspace, window, cx| {
@@ -1661,13 +1781,16 @@ mod tests {
     #[gpui::test]
     fn quitting_can_save_an_untitled_project_first(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("quit-save");
         let path = dir.0.join("cut");
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
         split_at(&workspace, 4, cx);
+
         let edited = current(&workspace, cx);
+
         cx.simulate_keystrokes("ctrl-q");
         cx.run_until_parked();
 
@@ -1707,10 +1830,13 @@ mod tests {
     #[gpui::test]
     fn an_added_extension_that_would_replace_a_file_asks_first(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("overwrite");
         let chosen = dir.0.join("cut");
         let existing = dir.0.join("cut.tessera");
+
         std::fs::write(&existing, "an older project").unwrap();
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
         let save_as = |cx: &mut VisualTestContext| {
@@ -1752,9 +1878,12 @@ mod tests {
     #[gpui::test]
     fn a_chosen_name_that_already_has_the_extension_needs_no_confirmation(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("no-overwrite-prompt");
         let chosen = dir.0.join("cut.tessera");
+
         std::fs::write(&chosen, "an older project").unwrap();
+
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1772,10 +1901,12 @@ mod tests {
     #[gpui::test]
     fn a_new_project_replaces_the_current_one_after_asking_about_changes(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("new-project");
         let path = dir.0.join("cut.tessera");
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.save_to(path.clone(), window, cx).detach();
         });
@@ -1808,11 +1939,13 @@ mod tests {
     #[gpui::test]
     fn save_as_asks_for_a_path_even_when_the_project_has_a_file(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let dir = ScratchDir::new("save-as");
         let first = dir.0.join("first.tessera");
         let second = dir.0.join("second.tessera");
         let project = cx.new(|_| sample_project("Cut", "/media/cut.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         workspace.update_in(cx, |workspace, window, cx| {
             workspace.save_to(first.clone(), window, cx).detach();
         });
@@ -1829,6 +1962,7 @@ mod tests {
 
     fn seek_to(workspace: &Entity<Workspace>, seconds: i64, cx: &mut VisualTestContext) {
         let playhead = cx.read(|cx| workspace.read(cx).playhead.clone());
+
         playhead.update(cx, |playhead, cx| {
             playhead.seek(Time::from_seconds(seconds), cx);
         });
@@ -1845,6 +1979,7 @@ mod tests {
     #[gpui::test]
     fn copy_cut_paste_and_duplicate_move_clips_around_the_playhead(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -1883,6 +2018,7 @@ mod tests {
     #[gpui::test]
     fn markers_and_in_out_points_follow_the_playhead_keys(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
         let marker_times = |cx: &mut VisualTestContext| -> Vec<Time> {
@@ -1955,10 +2091,12 @@ mod tests {
     #[gpui::test]
     fn up_and_down_jump_between_edits(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
         let mut visited = Vec::new();
+
         for key in ["down", "down", "down", "down", "down", "up", "up"] {
             cx.simulate_keystrokes(key);
             visited.push(playhead_time(&workspace, cx));
@@ -1970,6 +2108,7 @@ mod tests {
     #[gpui::test]
     fn escape_cancels_a_clip_drag(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
         let height = cx.update(|window, _| window.viewport_size().height);
@@ -1989,6 +2128,7 @@ mod tests {
     #[gpui::test]
     fn the_apostrophe_key_toggles_the_viewer_safe_areas(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
         let shown = |cx: &mut VisualTestContext| {
@@ -2028,13 +2168,16 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         let original = settings_of(&workspace, cx);
 
         cx.simulate_keystrokes("ctrl-,");
 
         let dialog = dialog_of(&workspace, cx).expect("the dialog opens");
+
         dialog.update(cx, |dialog, cx| {
             dialog.select_frame_rate(tessera_timeline::FrameRate::FPS_24, cx);
             dialog.select_sample_rate(NonZero::new(96_000).unwrap(), cx);
@@ -2043,6 +2186,7 @@ mod tests {
         cx.simulate_keystrokes("backspace backspace backspace backspace 7 2 0 enter");
 
         let applied = settings_of(&workspace, cx);
+
         assert_eq!((applied.width.get(), applied.height.get()), (1280, 720));
         assert_eq!(applied.frame_rate, tessera_timeline::FrameRate::FPS_24);
         assert_eq!(applied.sample_rate.get(), 96_000);
@@ -2058,8 +2202,10 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
+
         let original = settings_of(&workspace, cx);
 
         cx.simulate_keystrokes("ctrl-,");
@@ -2081,6 +2227,7 @@ mod tests {
     #[gpui::test]
     fn typing_in_a_text_field_does_not_trigger_the_single_key_shortcuts(cx: &mut TestAppContext) {
         cx.update(crate::init);
+
         let project = cx.new(|_| sample_project("test", "a.mkv"));
         let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(project, window, cx));
 
@@ -2096,6 +2243,7 @@ mod tests {
                 (project.in_point, project.out_point),
             )
         });
+
         assert_eq!(markers, 0);
         assert!(paused);
         assert_eq!(snapping_points, (None, None));
