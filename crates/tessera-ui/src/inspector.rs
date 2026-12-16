@@ -178,6 +178,7 @@ impl Inspector {
         let changed = self.editor.apply(property.command(), cx, |project| {
             project.set_clip_pictures(&changes)
         });
+
         if let Err(error) = changed {
             tracing::warn!(%error, "could not change the clip picture");
         }
@@ -207,6 +208,7 @@ impl Inspector {
         let reset = self.editor.apply(Command::TransformClip, cx, |project| {
             project.set_clip_pictures(&changes)
         });
+
         if let Err(error) = reset {
             tracing::warn!(%error, "could not reset the clip picture");
         }
@@ -227,11 +229,13 @@ impl Inspector {
                 window,
                 move |inspector, _, event, window, cx| match event {
                     TextFieldEvent::Changed(_) => {}
+
                     TextFieldEvent::Submitted(text) => {
                         let text = text.clone();
 
                         inspector.finish_editing(Some(text), window, cx);
                     }
+
                     TextFieldEvent::Cancelled => inspector.finish_editing(None, window, cx),
                 },
             ),
@@ -263,9 +267,11 @@ impl Inspector {
         if let Some(raw) = typed {
             self.set(editing.property, |_| raw, cx);
         }
+
         if let Some(handle) = &self.focus_return {
             window.focus(handle, cx);
         }
+
         cx.notify();
     }
 

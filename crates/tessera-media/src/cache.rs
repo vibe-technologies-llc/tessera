@@ -187,6 +187,7 @@ impl FrameCache {
         let over_limit = owned.used_bytes > owned.limit_bytes;
 
         pool.used_bytes = pool.used_bytes - released + size;
+
         if over_limit {
             while pool
                 .owners
@@ -195,6 +196,7 @@ impl FrameCache {
                 && pool.evict_oldest_of(self.owner)
             {}
         }
+
         while pool.used_bytes > pool.capacity_bytes && pool.evict_oldest() {}
     }
 
@@ -215,6 +217,7 @@ impl FrameCache {
 impl Drop for FrameCache {
     fn drop(&mut self) {
         let mut pool = self.pool.lock();
+
         if let Some(owned) = pool.owners.remove(&self.owner) {
             pool.used_bytes -= owned.used_bytes;
         }
@@ -341,6 +344,7 @@ mod tests {
         let mut other = FrameCache::new(&pool, usize::MAX);
 
         other.insert(0..1, frame(4));
+
         for start in 0..3 {
             limited.insert(start..start + 1, frame(4));
         }

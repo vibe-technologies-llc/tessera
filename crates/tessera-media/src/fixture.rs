@@ -330,12 +330,14 @@ fn encode(path: &Path, recipe: &Recipe) -> Result<(), ffmpeg_next::Error> {
         .collect::<Result<Vec<_>, _>>()?;
 
     output.write_header()?;
+
     for index in 0..recipe.frames {
         if let (Some(video), Some(codec)) = (&mut video, recipe.video) {
             let picture = picture(index, recipe.start_frames, codec.pixel_format());
 
             video.send(&picture, &mut output)?;
         }
+
         for (track, muxed) in &mut audio {
             let offset = recipe.start_frames
                 + recipe.audio_delay_frames
@@ -347,9 +349,11 @@ fn encode(path: &Path, recipe: &Recipe) -> Result<(), ffmpeg_next::Error> {
             muxed.send(&audio_block(*track, index, offset), &mut output)?;
         }
     }
+
     if let Some(video) = &mut video {
         video.finish(&mut output)?;
     }
+
     for (_, muxed) in &mut audio {
         muxed.finish(&mut output)?;
     }
@@ -392,9 +396,11 @@ fn add_video(
     video.set_time_base(time_base);
     video.set_frame_rate(Some(time_base.invert()));
     video.set_gop(KEYFRAME_INTERVAL);
+
     if video_codec == VideoCodec::Mpeg4WithBFrames {
         video.set_max_b_frames(B_FRAMES as usize);
     }
+
     if wants_global_header(output) {
         video.set_flags(codec::Flags::GLOBAL_HEADER);
     }
@@ -422,6 +428,7 @@ fn add_audio(
     audio.set_channel_layout(track.layout());
     audio.set_format(track.format());
     audio.set_time_base(time_base);
+
     if wants_global_header(output) {
         audio.set_flags(codec::Flags::GLOBAL_HEADER);
     }
@@ -447,6 +454,7 @@ fn picture(index: i64, start_frames: i64, pixel_format: format::Pixel) -> frame:
         picture.data_mut(1).fill(NEUTRAL_CHROMA);
         picture.data_mut(2).fill(NEUTRAL_CHROMA);
     }
+
     picture.set_pts(Some(start_frames + index));
     picture
 }
@@ -472,10 +480,12 @@ fn audio_block(track: AudioTrack, index: i64, offset_frames: i64) -> frame::Audi
         }
     } else {
         let (slots, _) = block.data_mut(0).as_chunks_mut::<{ size_of::<i16>() }>();
+
         for (slot, &level) in slots.iter_mut().zip(levels.iter().cycle()) {
             *slot = level.to_ne_bytes();
         }
     }
+
     block.set_pts(Some(audio_frame_start(
         index + offset_frames,
         AUDIO_SAMPLE_RATE,

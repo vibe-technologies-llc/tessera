@@ -67,6 +67,7 @@ impl Project {
         if self.out_point.is_some_and(|out| time >= out) {
             return Err(EditError::InvalidInOut);
         }
+
         self.in_point = Some(time);
         Ok(())
     }
@@ -77,6 +78,7 @@ impl Project {
         if self.in_point.is_some_and(|start| time <= start) {
             return Err(EditError::InvalidInOut);
         }
+
         self.out_point = Some(time);
         Ok(())
     }

@@ -106,6 +106,7 @@ impl ProjectEditor {
                 cx.notify();
                 stepped
             });
+
             if let Some(command) = stepped {
                 tracing::debug!(%command, "{done}");
                 cx.notify();

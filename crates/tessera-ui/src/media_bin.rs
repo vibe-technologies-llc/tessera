@@ -189,6 +189,7 @@ fn visible_assets(assets: &[Asset], query: &str, order: SortOrder) -> Vec<AssetI
     match order {
         SortOrder::Added => {}
         SortOrder::Name => matching.sort_by_key(|asset| file_name(&asset.path).to_lowercase()),
+
         SortOrder::Duration => {
             matching.sort_by_key(|asset| std::cmp::Reverse(asset.info.duration));
         }
@@ -284,7 +285,9 @@ impl MediaBin {
                     bin.query = query.clone();
                     cx.notify();
                 }
+
                 TextFieldEvent::Submitted(_) => bin.give_focus_back(window, cx),
+
                 TextFieldEvent::Cancelled => {
                     field.update(cx, |field, cx| field.clear(cx));
                     bin.give_focus_back(window, cx);
@@ -339,6 +342,7 @@ impl MediaBin {
                     duration: asset.info.duration,
                 });
             }
+
             if self.presence.get(&asset.id).map(|known| &known.path) != Some(&asset.path) {
                 wanted.push(Job::Exists {
                     id: asset.id,
@@ -346,17 +350,20 @@ impl MediaBin {
                 });
             }
         }
+
         for id in removed {
             self.thumbnail_requested.remove(&id);
             self.presence.remove(&id);
             self.retired.extend(self.thumbnails.remove(&id));
         }
+
         for job in wanted {
             match &job {
                 Job::Thumbnail { id, path, .. } => {
                     self.thumbnail_requested.insert(*id, path.clone());
                     self.retired.extend(self.thumbnails.remove(id));
                 }
+
                 Job::Exists { id, path } => {
                     self.presence.insert(
                         *id,
@@ -367,10 +374,13 @@ impl MediaBin {
                         },
                     );
                 }
+
                 _ => {}
             }
+
             self.waiting.push_back(job);
         }
+
         self.pump(cx);
     }
 
@@ -408,13 +418,16 @@ impl MediaBin {
                 canonical,
                 info,
             } => self.finish_probe(path, canonical, info, cx),
+
             Finished::Scanned { folder, files } => {
                 if self.probing.contains(&folder) {
                     self.probing.retain(|probing| *probing != folder);
                     self.import(files, cx);
                 }
             }
+
             Finished::Relinked { id, path, info } => self.finish_relink(id, path, info, cx),
+
             Finished::Exists {
                 id,
                 path,
@@ -430,6 +443,7 @@ impl MediaBin {
                     cx.notify();
                 }
             }
+
             Finished::Thumbnail { id, path, image } => self.finish_thumbnail(id, &path, image, cx),
         }
     }
@@ -446,6 +460,7 @@ impl MediaBin {
             .read(cx)
             .asset(id)
             .is_some_and(|asset| asset.path == path);
+
         if let Some(thumbnail) = thumbnail.filter(|_| still_held) {
             self.retired.extend(self.thumbnails.insert(id, thumbnail));
             cx.notify();
@@ -481,6 +496,7 @@ impl MediaBin {
                 self.fail(file_name(&path), NOT_UTF8.into(), cx);
                 continue;
             }
+
             if self.probing.contains(&path) || self.already_imported(&path, None, cx) {
                 continue;
             }
@@ -497,6 +513,7 @@ impl MediaBin {
             self.probing.push(path);
             self.waiting.push_back(job);
         }
+
         self.pump(cx);
         cx.notify();
     }
@@ -525,16 +542,21 @@ impl MediaBin {
         if !self.probing.contains(&path) {
             return;
         }
+
         self.probing.retain(|probing| *probing != path);
+
         match probed {
             Ok(info) if info.streams.is_empty() => {
                 self.fail(file_name(&path), "no audio or video streams".into(), cx);
             }
+
             Ok(_) if self.already_imported(&path, canonical.as_deref(), cx) => {}
+
             Ok(info) => {
                 let id = self.editor.perform(Command::ImportMedia, cx, |project| {
                     project.add_asset(path.clone(), info)
                 });
+
                 if let Some(canonical) = canonical {
                     self.presence.insert(
                         id,
@@ -546,8 +568,10 @@ impl MediaBin {
                     );
                 }
             }
+
             Err(error) => self.fail(file_name(&path), error.to_string(), cx),
         }
+
         cx.notify();
     }
 
@@ -563,6 +587,7 @@ impl MediaBin {
             let Ok(Ok(Some(paths))) = chosen.await else {
                 return;
             };
+
             if let Some(path) = paths.into_iter().next() {
                 this.update(cx, |bin, cx| bin.relink(id, path, cx)).ok();
             }
@@ -575,6 +600,7 @@ impl MediaBin {
             self.fail(file_name(&path), NOT_UTF8.into(), cx);
             return;
         }
+
         self.waiting.push_back(Job::Relink { id, path });
         self.pump(cx);
     }
@@ -593,6 +619,7 @@ impl MediaBin {
                 })
                 .map_err(|error| error.to_string())
         });
+
         if let Err(reason) = relinked {
             self.fail(file_name(&path), reason, cx);
         }
@@ -607,6 +634,7 @@ impl MediaBin {
         let removed = self.editor.apply(Command::RemoveAsset, cx, |project| {
             project.remove_asset(id).map(drop)
         });
+
         if let Err(error) = removed {
             self.fail(name.unwrap_or_default(), error.to_string(), cx);
         }
@@ -991,11 +1019,13 @@ fn media_files_under(folder: &Path) -> Vec<PathBuf> {
 fn collect_media_files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
+
         Err(error) => {
             tracing::warn!(folder = %folder.display(), %error, "cannot list the folder");
             return;
         }
     };
+
     for entry in entries.flatten() {
         let path = entry.path();
         match entry.file_type() {
@@ -1004,9 +1034,11 @@ fn collect_media_files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) {
                     collect_media_files(&path, deeper, found);
                 }
             }
+
             Ok(kind) if kind.is_file() && has_extension(&path, MEDIA_EXTENSIONS) => {
                 found.push(path)
             }
+
             _ => {}
         }
     }
@@ -1029,6 +1061,7 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
 fn thumbnail(path: &Path, stream: usize, duration: Option<Time>) -> Option<Arc<RenderImage>> {
     match decode_thumbnail(path, stream, duration) {
         Ok(frame) => render_image(frame),
+
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "thumbnail failed");
             None
@@ -1218,6 +1251,7 @@ mod tests {
         let folder = scratch_dir("folder");
 
         fs::create_dir_all(folder.join("nested")).unwrap();
+
         for file in ["a.mkv", "notes.txt", "nested/b.WAV", "nested/cover.jpg"] {
             fs::write(folder.join(file), "").unwrap();
         }

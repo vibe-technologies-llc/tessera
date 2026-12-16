@@ -123,14 +123,18 @@ impl Compositor {
         if sequence.width == 0 || sequence.height == 0 {
             return Err(Error::EmptySequence);
         }
+
         check_side(sequence, max_side)?;
+
         for (index, layer) in layers.iter().enumerate() {
             if layer.width == 0 || layer.height == 0 {
                 return Err(Error::EmptyLayer { index });
             }
+
             check_side(layer.size(), max_side)?;
 
             let expected = packed_len(layer.size());
+
             if layer.bgra.len() != expected {
                 return Err(Error::LayerLength {
                     index,
@@ -181,11 +185,13 @@ impl Compositor {
             });
 
             pass.set_pipeline(&self.pipeline);
+
             for (_, texture) in &uploaded {
                 pass.set_bind_group(0, &texture.bind_group, &[]);
                 pass.draw(0..QUAD_CORNERS, 0..1);
             }
         }
+
         encoder.copy_texture_to_buffer(
             target.texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {

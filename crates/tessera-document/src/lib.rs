@@ -130,6 +130,7 @@ fn resolve_symlinks(path: &Path) -> Result<PathBuf, Error> {
         let is_symlink = match fs::symlink_metadata(&resolved) {
             Ok(metadata) => metadata.is_symlink(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+
             Err(source) => {
                 return Err(Error::Write {
                     path: path.to_owned(),
@@ -176,6 +177,7 @@ fn write_synced(file: &mut File, target: &Path, contents: &[u8]) -> io::Result<(
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+
     file.write_all(contents)?;
     file.sync_all()
 }
@@ -742,6 +744,7 @@ mod tests {
                     scope.spawn(move || save(project, path))
                 })
                 .collect();
+
             for saving in saves {
                 saving.join().unwrap().unwrap();
             }

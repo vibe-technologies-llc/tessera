@@ -99,12 +99,15 @@ impl Timecode {
             (true, false) => return Err(TimecodeError::DropFrameUnsupported),
             _ => {}
         }
+
         if u64::from(self.minutes) >= MINUTES_PER_HOUR {
             return Err(TimecodeError::MinutesOutOfRange(self.minutes));
         }
+
         if u64::from(self.seconds) >= SECONDS_PER_MINUTE {
             return Err(TimecodeError::SecondsOutOfRange(self.seconds));
         }
+
         if self.frames >= nominal {
             return Err(TimecodeError::FramesOutOfRange {
                 frames: self.frames,

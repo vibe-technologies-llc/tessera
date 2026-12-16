@@ -140,6 +140,7 @@ impl Workspace {
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(AUTOSAVE_INTERVAL).await;
+
                     if this.update(cx, Workspace::autosave).is_err() {
                         break;
                     }
@@ -203,6 +204,7 @@ impl Workspace {
         if self.autosaved == Some(revision) {
             return;
         }
+
         self.autosaved = Some(revision);
 
         let project = self.project().read(cx).clone();
@@ -228,6 +230,7 @@ impl Workspace {
         let Some(slot) = self.autosave.clone() else {
             return;
         };
+
         if self.autosaved.take().is_some() {
             drop(self.queue_file_io(cx, move || slot.remove()));
         }
@@ -251,6 +254,7 @@ impl Workspace {
 
             let project = match recovered {
                 Ok(project) => project,
+
                 Err(error) => {
                     tracing::warn!(%error, "an autosave cannot be read, discarding it");
                     orphan.discard();
@@ -283,6 +287,7 @@ impl Workspace {
                     }) else {
                         return;
                     };
+
                     if confirming.await {
                         this.update_in(cx, |workspace, window, cx| {
                             workspace.recover(orphan, project, window, cx);
@@ -290,9 +295,11 @@ impl Workspace {
                         .ok();
                     }
                 }
+
                 Some(&DISCARD_RECOVERY) => {
                     cx.background_spawn(async move { orphan.discard() }).await;
                 }
+
                 _ => {}
             }
         })
@@ -309,8 +316,10 @@ impl Workspace {
         tracing::info!(autosave = %orphan.slot.project().display(), "recovered unsaved changes");
         self.replace_project(project, cx);
         self.editor.mark_unsaved(cx);
+
         match orphan.file.clone() {
             Some(file) => self.set_file(file, window, cx),
+
             None => {
                 self.file = None;
                 window.set_window_title(&self.title(cx));
@@ -348,6 +357,7 @@ impl Workspace {
                         project.set_settings(settings);
                     });
             }
+
             workspace.close_dialog(window, cx);
         });
 
@@ -364,6 +374,7 @@ impl Workspace {
         let dialog = cx.new(|cx| RecentProjectsDialog::new(paths, window, cx));
         let subscription = cx.subscribe_in(&dialog, window, |workspace, _, event, window, cx| {
             workspace.close_dialog(window, cx);
+
             if let RecentDialogEvent::Open(path) = event {
                 workspace.open_from(path.clone(), window, cx);
             }
@@ -384,6 +395,7 @@ impl Workspace {
         let dialog = cx.new(|cx| ExportDialog::new(project, preset, window, cx));
         let subscription = cx.subscribe_in(&dialog, window, |workspace, _, event, window, cx| {
             workspace.close_dialog(window, cx);
+
             if let ExportDialogEvent::Export { preset, span } = *event {
                 workspace.export_preset = preset;
                 workspace.prompt_export(preset, span, window, cx);
@@ -417,6 +429,7 @@ impl Workspace {
             let chosen = match chosen {
                 Ok(Some(path)) => path,
                 Ok(None) => return,
+
                 Err(error) => {
                     this.update_in(cx, |_, window, cx| {
                         report_failure(
@@ -446,10 +459,12 @@ impl Workspace {
                 }) else {
                     return;
                 };
+
                 if answer.await.ok() != Some(0) {
                     return;
                 }
             }
+
             this.update_in(cx, |workspace, window, cx| {
                 workspace.start_export(target, preset, span, window, cx);
             })
@@ -482,6 +497,7 @@ impl Workspace {
                 cx.background_executor()
                     .timer(EXPORT_PROGRESS_INTERVAL)
                     .await;
+
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
                     break;
                 }
@@ -526,9 +542,11 @@ impl Workspace {
                             cx,
                         ));
                     }
+
                     Err(tessera_export::Error::Cancelled) => {
                         tracing::info!("export cancelled");
                     }
+
                     Err(error) => {
                         report_failure("Could not export", &error.to_string(), window, cx);
                     }
@@ -609,9 +627,11 @@ impl Workspace {
         if self.editor.history().read(cx).is_saved() {
             return Task::ready(true);
         }
+
         if self.asking_to_discard {
             return Task::ready(false);
         }
+
         self.asking_to_discard = true;
         window.activate_window();
 
@@ -632,10 +652,12 @@ impl Workspace {
                 workspace.asking_to_discard = false;
                 match choice {
                     UnsavedChanges::Save => workspace.save(window, cx),
+
                     UnsavedChanges::Discard => {
                         workspace.discard_autosave(cx);
                         Task::ready(true)
                     }
+
                     UnsavedChanges::Cancel => Task::ready(false),
                 }
             });
@@ -679,6 +701,7 @@ impl Workspace {
             let saving = this.update_in(cx, |workspace, window, cx| match chosen {
                 Ok(Some(path)) => workspace.save_chosen(path, window, cx),
                 Ok(None) => Task::ready(false),
+
                 Err(error) => {
                     report_failure(
                         "Could not show the save dialog",
@@ -735,6 +758,7 @@ impl Workspace {
             if !confirming.await {
                 return;
             }
+
             this.update_in(cx, |workspace, window, cx| {
                 workspace.replace_project(Project::new(NEW_PROJECT_NAME), cx);
                 workspace.file = None;
@@ -766,11 +790,13 @@ impl Workspace {
                     tracing::info!(path = %path.display(), "saved the project");
                     workspace.editor.mark_saved(revision, cx);
                     workspace.set_file(path, window, cx);
+
                     if workspace.editor.history().read(cx).is_saved() {
                         workspace.discard_autosave(cx);
                     }
                     true
                 }
+
                 Err(error) => {
                     report_failure("Could not save the project", &error.to_string(), window, cx);
                     false
@@ -799,6 +825,7 @@ impl Workspace {
                         workspace.open_from(path, window, cx);
                     }
                 }
+
                 Ok(None) => {}
                 Err(error) => report_failure(
                     "Could not show the open dialog",
@@ -821,6 +848,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let project = match opening.result().await {
                 Ok(Ok(project)) => project,
+
                 Ok(Err(error)) => {
                     this.update_in(cx, |_, window, cx| {
                         recent::update(cx, |recent| recent.forget(&path));
@@ -829,6 +857,7 @@ impl Workspace {
                     .ok();
                     return;
                 }
+
                 Err(oneshot::Canceled) => return,
             };
 
@@ -843,6 +872,7 @@ impl Workspace {
             if !confirming.await {
                 return;
             }
+
             this.update_in(cx, |workspace, window, cx| {
                 tracing::info!(path = %path.display(), "opened the project");
                 workspace.replace_project(project, cx);

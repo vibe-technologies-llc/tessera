@@ -130,6 +130,7 @@ fn track_labels(tracks: &[Track]) -> impl Iterator<Item = String> {
             video += 1;
             format!("V{video}")
         }
+
         TrackKind::Audio => {
             audio += 1;
             format!("A{audio}")

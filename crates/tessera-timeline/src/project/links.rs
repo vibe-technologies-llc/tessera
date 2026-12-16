@@ -28,6 +28,7 @@ impl Project {
 
         for &id in ids {
             let group = std::iter::once(id).chain(self.partners(id).into_iter().map(|(_, c)| c.id));
+
             for member in group {
                 if seen.insert(member) {
                     all.push(member);
@@ -132,6 +133,7 @@ impl Project {
                 clip.source.duration,
             );
             let members = groups.entry(key).or_default();
+
             if !members.contains(&id) {
                 members.push(id);
             }
@@ -150,6 +152,7 @@ impl Project {
 
             for members in groups {
                 let link = Some(project.next_ids.take_link());
+
                 for id in members {
                     let (track, clip) = project.located_clip(id)?;
                     let clip = Clip { link, ..clip };
@@ -248,6 +251,7 @@ impl Project {
 
     fn drop_links(&mut self, links: &BTreeSet<LinkId>) {
         let dropped = |clip: &Clip| clip.link.is_some_and(|link| links.contains(&link));
+
         for track in &mut self.timeline.tracks {
             if track.clips().iter().any(dropped) {
                 for clip in track.clips_mut().iter_mut().filter(|clip| dropped(clip)) {

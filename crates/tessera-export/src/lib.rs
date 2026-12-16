@@ -330,11 +330,13 @@ fn produce(
         let mut sound = vec![0.0; sample_count * tessera_audio::CHANNELS];
 
         mixer.render(first_sample, &mut sound);
+
         if let Some(path) = mixer.failed_media().next() {
             return Err(Error::Audio {
                 path: path.to_owned(),
             });
         }
+
         chunks
             .send(Chunk { picture, sound })
             .map_err(|_| Error::EncoderThread)?;
@@ -389,6 +391,7 @@ impl<'a> Pictures<'a> {
             };
             let decoder = match self.decoders.entry(key) {
                 Entry::Occupied(entry) => entry.into_mut(),
+
                 Entry::Vacant(entry) => {
                     let opened =
                         VideoDecoder::open(&asset.path, stream.index).map_err(|source| {
@@ -521,6 +524,7 @@ mod tests {
                 "frame {frame}: {grey}"
             );
         }
+
         for frame in [3, 12] {
             let level = level_at(output.path(), frame);
 

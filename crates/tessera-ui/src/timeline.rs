@@ -295,6 +295,7 @@ impl Marquee {
                         .map(|clip| clip.id),
                 );
             }
+
             row_top = row_bottom;
         }
         enclosed
@@ -385,6 +386,7 @@ impl TimelinePanel {
                 project.timeline.tracks.get(track).map(|track| &track.name),
                 "Track name",
             ),
+
             RenameTarget::Marker(id) => {
                 (project.marker(id).map(|marker| &marker.name), "Marker name")
             }
@@ -399,9 +401,11 @@ impl TimelinePanel {
         let subscriptions = [
             cx.subscribe_in(&field, window, |panel, _, event, window, cx| match event {
                 TextFieldEvent::Changed(_) => {}
+
                 TextFieldEvent::Submitted(name) => {
                     panel.finish_rename(Some(name.trim().to_owned()), window, cx);
                 }
+
                 TextFieldEvent::Cancelled => panel.finish_rename(None, window, cx),
             }),
             cx.on_focus_out(&focus_handle, window, |panel, _, window, cx| {
@@ -427,19 +431,24 @@ impl TimelinePanel {
             (Some(name), RenameTarget::Track(track)) => {
                 self.edit_track(Command::RenameTrack, track, cx, |track| track.name = name);
             }
+
             (Some(name), RenameTarget::Marker(id)) => {
                 let renamed = self.editor.apply(Command::RenameMarker, cx, |project| {
                     project.rename_marker(id, name)
                 });
+
                 if let Err(error) = renamed {
                     tracing::warn!(%error, "could not rename the marker");
                 }
             }
+
             (None, _) => {}
         }
+
         if let Some(handle) = &self.focus_return {
             window.focus(handle, cx);
         }
+
         cx.notify();
     }
 
@@ -480,6 +489,7 @@ impl TimelinePanel {
                 self.marker_drag = None;
                 self.start_rename(RenameTarget::Marker(id), window, cx);
             }
+
             Some((id, time)) => {
                 self.marker_drag = Some(MarkerDrag {
                     id,
@@ -487,6 +497,7 @@ impl TimelinePanel {
                     time,
                 });
             }
+
             None => {
                 self.scrubbing = true;
                 self.scrub_to(offset.x, cx);
@@ -497,6 +508,7 @@ impl TimelinePanel {
     fn drag_on_ruler(&mut self, offset: Pixels, cx: &mut Context<Self>) {
         if let Some(drag) = self.marker_drag {
             let time = self.frame_at(offset - drag.grab, cx).max(Time::ZERO);
+
             if time != drag.time {
                 self.marker_drag = Some(MarkerDrag { time, ..drag });
                 cx.notify();
@@ -522,10 +534,12 @@ impl TimelinePanel {
             let result = self.editor.apply(Command::MoveMarker, cx, |project| {
                 project.move_marker(drag.id, drag.time)
             });
+
             if let Err(error) = result {
                 tracing::warn!(%error, "could not move the marker");
             }
         }
+
         cx.notify();
     }
 
@@ -548,6 +562,7 @@ impl TimelinePanel {
 
     pub fn copy_selection(&mut self, cx: &mut Context<Self>) {
         let copied = self.selected_clips(cx);
+
         if !copied.is_empty() {
             self.clipboard = copied;
         }
@@ -570,6 +585,7 @@ impl TimelinePanel {
             .iter()
             .map(|(clip, _)| clip.timeline_range().end())
             .max();
+
         if let Some(end) = end {
             self.paste_clips(clips, end, cx);
         }
@@ -590,6 +606,7 @@ impl TimelinePanel {
             Ok(pasted) => self.selection = pasted.iter().map(|clip| clip.id).collect(),
             Err(error) => tracing::warn!(%error, "could not paste the clips"),
         }
+
         cx.notify();
     }
 
@@ -612,10 +629,12 @@ impl TimelinePanel {
             .iter()
             .find(|marker| frame_rate.frame_start(marker.time) == time)
             .map(|marker| marker.id);
+
         if let Some(marker) = marker {
             let removed = self.editor.apply(Command::RemoveMarker, cx, |project| {
                 project.remove_marker(marker)
             });
+
             if let Err(error) = removed {
                 tracing::warn!(%error, "could not remove the marker");
             }
@@ -627,6 +646,7 @@ impl TimelinePanel {
         let set = self.editor.apply(Command::SetInPoint, cx, |project| {
             project.set_in_point(time)
         });
+
         if let Err(error) = set {
             tracing::warn!(%error, "could not set the in point");
         }
@@ -637,6 +657,7 @@ impl TimelinePanel {
         let set = self.editor.apply(Command::SetOutPoint, cx, |project| {
             project.set_out_point(time)
         });
+
         if let Err(error) = set {
             tracing::warn!(%error, "could not set the out point");
         }
@@ -749,6 +770,7 @@ impl TimelinePanel {
         let split = self.editor.apply(Command::SplitClips, cx, |project| {
             project.split_clips(&targets, time).map(drop)
         });
+
         if let Err(error) = split {
             tracing::warn!(%error, "could not split the clips");
         }
@@ -783,6 +805,7 @@ impl TimelinePanel {
                     .collect();
                 project.cycle_audio_streams(&unlocked)
             });
+
         if let Err(error) = cycled {
             tracing::warn!(%error, "could not choose another audio stream");
         }
@@ -809,6 +832,7 @@ impl TimelinePanel {
         let adjusted = self.editor.apply(Command::SetClipGain, cx, |project| {
             project.adjust_clip_gains(&ids, tenths)
         });
+
         if let Err(error) = adjusted {
             tracing::warn!(%error, "could not change the clip gain");
         }
@@ -848,6 +872,7 @@ impl TimelinePanel {
                 .apply(Command::LinkClips, cx, |project| project.link_clips(&ids))
                 .map(drop)
         };
+
         if let Err(error) = toggled {
             tracing::warn!(%error, "could not link or unlink the clips");
         }
@@ -882,13 +907,16 @@ impl TimelinePanel {
         if ids.is_empty() {
             return;
         }
+
         self.selection.retain(|id| !ids.contains(id));
+
         if let Err(error) = self
             .editor
             .apply(command, cx, |project| remove(project, &ids))
         {
             tracing::warn!(%error, "could not delete the clips");
         }
+
         cx.notify();
     }
 
@@ -919,6 +947,7 @@ impl TimelinePanel {
         let edited = self
             .editor
             .apply(command, cx, |project| edit(&mut project.timeline));
+
         if let Err(error) = edited {
             tracing::warn!(%error, "could not change the tracks");
         }
@@ -926,6 +955,7 @@ impl TimelinePanel {
 
     fn scroll_tracks(&mut self, delta: Pixels, content: f32, cx: &mut Context<Self>) {
         let scroll = self.clamped_track_scroll(self.track_scroll - delta, content);
+
         if scroll != self.track_scroll {
             self.track_scroll = scroll;
             cx.notify();
@@ -990,6 +1020,7 @@ impl TimelinePanel {
         let delta = event.delta.pixel_delta(window.line_height());
 
         cx.stop_propagation();
+
         if event.modifiers.shift {
             let content = content_height(&self.project.read(cx).timeline.tracks);
 
@@ -1072,11 +1103,13 @@ impl TimelinePanel {
                     self.selection.extend(group);
                 }
             }
+
             Some(clip) => {
                 if !self.selection.contains(&clip.id) {
                     self.selection = group(clip).into_iter().collect();
                 }
             }
+
             None => {
                 if !extend {
                     self.selection.clear();
@@ -1091,6 +1124,7 @@ impl TimelinePanel {
                 });
             }
         }
+
         if self.selection != before {
             cx.notify();
         }
@@ -1112,6 +1146,7 @@ impl TimelinePanel {
         if marquee.reach == reach {
             return;
         }
+
         marquee.reach = reach;
 
         let project = self.project.read(cx);
@@ -1172,6 +1207,7 @@ impl TimelinePanel {
                 }
                 true
             }
+
             _ => false,
         };
 
@@ -1184,6 +1220,7 @@ impl TimelinePanel {
                 self.autoscroll_step = px(0.);
                 self.show_preview(None, cx);
             }
+
             return;
         }
 
@@ -1218,6 +1255,7 @@ impl TimelinePanel {
                     self.snapped_start(self.frame_at(offset, cx), duration, &[], cx);
                 asset_drop_preview(project, id, track, start, snap, mode)
             }
+
             Dragging::Clip(DraggedClip {
                 id,
                 grip: Grip::Body,
@@ -1263,6 +1301,7 @@ impl TimelinePanel {
                 };
                 Some(preview.snapped(snap))
             }
+
             Dragging::Clip(DraggedClip {
                 id,
                 grip: Grip::Edge(edge),
@@ -1291,6 +1330,7 @@ impl TimelinePanel {
         if self.autoscrolling || self.autoscroll_step == px(0.) {
             return;
         }
+
         self.autoscrolling = true;
         cx.spawn(async move |this, cx| {
             loop {
@@ -1320,6 +1360,7 @@ impl TimelinePanel {
             self.autoscrolling = false;
             return false;
         }
+
         self.set_viewport(viewport, cx);
         self.rehover(cx);
         true
@@ -1378,6 +1419,7 @@ impl TimelinePanel {
         let Some((_, grab)) = self.scrolling.filter(|(scrolling, _)| *scrolling == axis) else {
             return;
         };
+
         if let Some(thumb) = self.thumb(axis, cx) {
             self.scroll_thumb_to(axis, thumb.start_for(fraction, grab), cx);
         }
@@ -1400,9 +1442,11 @@ impl TimelinePanel {
 
                 self.set_viewport(viewport, cx);
             }
+
             Axis::Vertical => {
                 let content = content_height(&self.project.read(cx).timeline.tracks);
                 let scroll = self.clamped_track_scroll(px(content * start), content);
+
                 if scroll != self.track_scroll {
                     self.track_scroll = scroll;
                     cx.notify();
@@ -1519,9 +1563,11 @@ impl TimelinePanel {
                         .into_iter()
                         .collect();
                 }
+
                 Err(error) => tracing::warn!(%error, "could not edit the timeline"),
             }
         }
+
         cx.notify();
     }
 
@@ -2156,6 +2202,7 @@ fn paint_ticks(
     let ticks = (first..)
         .map(|index| (index, minor * index))
         .take_while(|&(_, time)| viewport.x_at(time) <= bounds.size.width);
+
     for (index, time) in ticks {
         let x = bounds.left() + viewport.x_at(time);
         let major = index % step.subdivisions == 0;
@@ -2172,6 +2219,7 @@ fn paint_ticks(
             ),
             text_style.color,
         ));
+
         if major {
             let label = SharedString::from(Timecode::new(time, frame_rate).to_string());
             let run = text_style.to_run(label.len());
@@ -2180,6 +2228,7 @@ fn paint_ticks(
                 .text_system()
                 .shape_line(label, font_size, &[run], None);
             let origin = point(x + px(LABEL_INSET), bounds.top());
+
             if let Err(error) = line.paint(origin, line_height, TextAlign::Left, None, window, cx) {
                 tracing::warn!(%error, "failed to paint a ruler label");
             }
@@ -3258,6 +3307,7 @@ mod tests {
         };
 
         cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+
         for &point in to {
             cx.simulate_mouse_move(point, MouseButton::Left, modifiers);
         }
@@ -3595,6 +3645,7 @@ mod tests {
         for _ in 0..4 {
             panel.update(cx, TimelinePanel::zoom_in);
         }
+
         cx.run_until_parked();
 
         let lanes = lanes_of(&panel, cx);

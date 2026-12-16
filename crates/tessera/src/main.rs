@@ -15,6 +15,7 @@ fn main() -> anyhow::Result<()> {
     gpui_platform::application().run(|cx| {
         tessera_ui::init(cx);
         tessera_ui::use_state_directory(cx);
+
         if let Err(error) = tessera_ui::open_main_window(
             tessera_document::open(std::path::Path::new(
                 "crates/tessera-document/fixtures/v1.tessera",
@@ -26,6 +27,7 @@ fn main() -> anyhow::Result<()> {
             cx.quit();
             return;
         }
+
         cx.activate(true);
     });
     Ok(())

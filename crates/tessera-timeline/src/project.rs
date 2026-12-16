@@ -472,6 +472,7 @@ impl Timeline {
                 second: second_kind,
             });
         }
+
         self.tracks.swap(first, second);
         Ok(())
     }
@@ -599,6 +600,7 @@ impl Project {
                 if !relinked.has_stream(track.kind) {
                     return Err(EditError::MissingStream(track.kind));
                 }
+
                 if relinked
                     .info
                     .duration
@@ -606,6 +608,7 @@ impl Project {
                 {
                     return Err(EditError::BeyondMedia(clip.id));
                 }
+
                 if let Some(stream) = clip
                     .audio_stream
                     .filter(|&stream| relinked.info.audio_stream(stream).is_none())
@@ -776,6 +779,7 @@ impl Project {
 
         for (_, partner) in self.partners(id) {
             let allowed = edge_of(&self.trimmed_alone(partner.id, edge, to)?);
+
             if (allowed - current).flicks().abs() < (reached - current).flicks().abs() {
                 reached = allowed;
             }
@@ -805,6 +809,7 @@ impl Project {
                     ..clip
                 })
             }
+
             ClipEdge::End => {
                 let media_end = match self.asset(clip.asset) {
                     Some(asset) if asset.is_still() => Time::MAX,
@@ -839,6 +844,7 @@ impl Project {
             let (track, _) = project.located_clip(id)?;
 
             project.replace_clip(trimmed, track)?;
+
             for (track, partner) in partners {
                 let trimmed = project.trimmed_alone(partner.id, edge, reached)?;
 
@@ -915,6 +921,7 @@ impl Project {
             if let Some(removed) = removed {
                 self.timeline.tracks[from].insert(removed)?;
             }
+
             return Err(refused.into());
         }
         Ok(clip)
@@ -1354,6 +1361,7 @@ mod tests {
         assert_eq!(stack(2), [AssetId(1), AssetId(2), AssetId(4)]);
         assert_eq!(stack(5), [AssetId(1)]);
         assert_eq!(stack(7), []);
+
         for seconds in 0..8 {
             assert_eq!(
                 timeline.top_video_clip_at(Time::from_seconds(seconds)),
@@ -1590,6 +1598,7 @@ mod tests {
         let track = &project.timeline.tracks[0];
 
         assert_eq!(track.clips().len(), 3);
+
         for seconds in [1, 3, 4, 9] {
             let time = Time::from_seconds(seconds);
             let source = track

@@ -69,6 +69,7 @@ impl Slot {
                 source,
             })?;
         }
+
         tessera_document::save(project, &self.project)?;
 
         let recorded = match file.and_then(Path::to_str) {

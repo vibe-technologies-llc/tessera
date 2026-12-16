@@ -100,22 +100,28 @@ impl Transform {
         match field {
             TransformField::X => changed.x = offset(value),
             TransformField::Y => changed.y = offset(value),
+
             TransformField::Scale => {
                 changed.scale =
                     value.clamp(i64::from(Self::MIN_SCALE), i64::from(Self::MAX_SCALE)) as u32;
             }
+
             TransformField::Rotation => {
                 let turn = i64::from(Self::WHOLE_TURN);
 
                 changed.rotation = value.clamp(-turn, turn) as i32;
             }
+
             TransformField::CropLeft => {
                 changed.crop.left = Crop::side(value, self.crop.right);
             }
+
             TransformField::CropTop => changed.crop.top = Crop::side(value, self.crop.bottom),
+
             TransformField::CropRight => {
                 changed.crop.right = Crop::side(value, self.crop.left);
             }
+
             TransformField::CropBottom => {
                 changed.crop.bottom = Crop::side(value, self.crop.top);
             }
@@ -265,6 +271,7 @@ mod tests {
         assert_eq!(base.with(TransformField::Rotation, 9_000).rotation, 3_600);
         assert_eq!(base.with(TransformField::CropLeft, 900).crop.left, 699);
         assert_eq!(base.with(TransformField::X, -5).get(TransformField::X), -5);
+
         for field in TransformField::ALL {
             assert_eq!(base.with(field, i64::MAX).check(), Ok(()), "{field:?}");
             assert_eq!(base.with(field, i64::MIN).check(), Ok(()), "{field:?}");

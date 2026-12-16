@@ -497,6 +497,7 @@ mod tests {
     fn frames_at_arbitrary_rates_round_trip_through_time() {
         for (numerator, denominator) in ARBITRARY_RATES {
             let rate = FrameRate::new(numerator, denominator).unwrap();
+
             for frame in [-1_000_003, -2, -1, 0, 1, 2, 3, 1_000_003, 987_654_321] {
                 assert_eq!(
                     rate.time_to_frame(rate.frame_to_time(frame)),

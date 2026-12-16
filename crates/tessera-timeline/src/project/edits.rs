@@ -50,6 +50,7 @@ impl Project {
             .clips_mut()
             .iter_mut()
             .find(|other| other.id == clip.id);
+
         if let Some(slot) = slot {
             *slot = clip;
         }
@@ -113,6 +114,7 @@ impl Project {
                     });
                 }
             }
+
             track.clips = Arc::new(kept);
         }
         Ok(deleted)
@@ -130,6 +132,7 @@ impl Project {
             if !track.clips().iter().any(|clip| ids.contains(&clip.id)) {
                 continue;
             }
+
             for clip in track.clips_mut() {
                 if ids.contains(&clip.id) {
                     clip.gain = clip.gain.adjusted(tenths);
@@ -153,6 +156,7 @@ impl Project {
                 let asset = self
                     .asset(clip.asset)
                     .ok_or(EditError::UnknownAsset(clip.asset))?;
+
                 if asset.info.audio_stream(stream).is_none() {
                     return Err(EditError::UnknownAudioStream {
                         asset: clip.asset,
@@ -160,6 +164,7 @@ impl Project {
                     });
                 }
             }
+
             if clip.audio_stream != stream {
                 planned.push((
                     track,
@@ -170,6 +175,7 @@ impl Project {
                 ));
             }
         }
+
         for &(track, clip) in &planned {
             self.set_clip(track, clip);
         }
@@ -186,6 +192,7 @@ impl Project {
             transform.check()?;
 
             let (track, clip) = self.located_clip(id)?;
+
             if (clip.transform, clip.opacity) != (transform, opacity) {
                 planned.push((
                     track,
@@ -197,6 +204,7 @@ impl Project {
                 ));
             }
         }
+
         for &(track, clip) in &planned {
             self.set_clip(track, clip);
         }
@@ -216,6 +224,7 @@ impl Project {
             let next = self
                 .asset(clip.asset)
                 .and_then(|asset| asset.next_audio_stream(&clip));
+
             if let Some(next) = next {
                 streams.push((id, Some(next)));
             }
@@ -251,6 +260,7 @@ impl Project {
                 project.set_clip(*track, copy);
                 pasted.push(copy);
             }
+
             project.settle_links();
             Ok(pasted
                 .into_iter()
@@ -281,6 +291,7 @@ impl Project {
                 continue;
             };
             let delta = start.max(Time::ZERO) - clip.start;
+
             for (track, partner) in self.partners(id) {
                 if !named.contains(&partner.id) {
                     named.insert(partner.id);
@@ -306,11 +317,13 @@ impl Project {
                     },
                 ));
             }
+
             for (_, clip) in &planned {
                 if let Some((from, _)) = project.find_clip(clip.id) {
                     project.timeline.tracks[from].remove(clip.id);
                 }
             }
+
             for &(track, clip) in &planned {
                 project.timeline.tracks[track].insert(clip)?;
             }
@@ -393,6 +406,7 @@ impl Project {
                 if let Some(cut) = cut {
                     project.split_clip(cut, clip.start)?;
                 }
+
                 project.shift_clips_from(track, clip.start, clip.source.duration, clip.id)?;
                 project.timeline.tracks[track].insert(clip)?;
                 placed.push(clip);
@@ -462,6 +476,7 @@ impl Project {
 
                 self.timeline.tracks[track].insert(head)?;
             }
+
             if clip.timeline_range().end() > range.end() {
                 let cut = range.end() - clip.start;
                 let (id, link) = if kept_head {
@@ -509,6 +524,7 @@ impl Project {
                     ..clip
                 }
             }
+
             ClipEdge::End => {
                 let longest = self.source_limit(&clip) - clip.source.start;
                 let duration = (to - clip.start).clamp(
@@ -623,6 +639,7 @@ impl Project {
                 earliest = earliest.max(previous.timeline_range().end());
             }
         }
+
         if let Some(next) = next {
             if clip.timeline_range().end() == next.start {
                 earliest = earliest.max(clip.start - next.source.start);
@@ -648,6 +665,7 @@ impl Project {
         let slid = Clip { start, ..clip };
 
         changed.push(slid);
+
         if let Some(next) = next.filter(|next| next.start == clip.timeline_range().end()) {
             changed.push(Clip {
                 start: next.start + shift,
@@ -655,9 +673,11 @@ impl Project {
                 ..next
             });
         }
+
         for clip in &changed {
             self.set_clip(track, *clip);
         }
+
         self.settle_links();
         Ok(changed
             .into_iter()

@@ -210,23 +210,29 @@ impl VideoDecoder {
         if let Some(cached) = self.cache.get(target) {
             return Ok(cached);
         }
+
         self.run_from = self
             .position()
             .filter(|&position| target < position)
             .map(|_| target.saturating_sub(self.time_base.to_ts(BACKWARD_RUN)));
+
         if self.needs_seek(target) {
             self.seek(target)?;
         }
+
         self.decode_with_fallback(target)?;
 
         let pts = |frame: &frame::Video| frame.timestamp();
         let (frame, span) = match (&self.current, &self.ahead) {
             (Some(current), Some(ahead)) => (current, pts(current).zip(pts(ahead))),
+
             (Some(current), None) if self.drained => {
                 (current, pts(current).map(|start| (start, i64::MAX)))
             }
+
             (Some(current), None) => (current, None),
             (None, Some(ahead)) => (ahead, None),
+
             (None, None) => {
                 return Err(Error::NoFrame {
                     path: self.path.clone(),
@@ -257,6 +263,7 @@ impl VideoDecoder {
                 self.seek(target)?;
                 self.decode_until(target)
             }
+
             decoded => decoded,
         }
     }
@@ -293,6 +300,7 @@ impl VideoDecoder {
         if target < position {
             return current.is_some();
         }
+
         if self.drained {
             return false;
         }
@@ -351,11 +359,13 @@ impl VideoDecoder {
                     self.ahead = Some(frame);
                     return Ok(());
                 }
+
                 Some(pts) => {
                     if let Some(passed) = self.current.replace(frame) {
                         self.keep_in_run(&passed, pts)?;
                     }
                 }
+
                 None => {
                     self.current = Some(frame);
                     return Ok(());
@@ -393,15 +403,19 @@ impl VideoDecoder {
                     if !hw::is_hardware_frame(&frame) {
                         self.hw_accel = None;
                     }
+
                     return Ok(Some(frame));
                 }
+
                 Err(ffmpeg_next::Error::Eof) => return Ok(None),
                 Err(source) if !is_again(&source) => return Err(Error::Decode { source }),
                 Err(_) => {}
             }
+
             if self.drained {
                 return Ok(None);
             }
+
             self.feed()?;
         }
     }
@@ -412,6 +426,7 @@ impl VideoDecoder {
                 Ok(()) | Err(ffmpeg_next::Error::InvalidData) => Ok(()),
                 Err(source) => Err(Error::Decode { source }),
             },
+
             Ok(None) => {
                 self.decoder
                     .send_eof()
@@ -419,6 +434,7 @@ impl VideoDecoder {
                 self.drained = true;
                 Ok(())
             }
+
             Err(source) => Err(Error::Decode { source }),
         }
     }
@@ -508,6 +524,7 @@ fn open_decoder(
             tracing::warn!(%error, "cannot open the hardware decoder, using software");
             attempt(&[])
         }
+
         opened => opened,
     }
 }
@@ -552,6 +569,7 @@ impl Converter {
                     .map_err(|source| Error::Decode { source })?;
                 &field_view
             }
+
             None => frame,
         };
         let source = Source::new(frame.format(), frame.width(), frame.height(), matrix, range);
@@ -670,6 +688,7 @@ impl Field {
         if referenced < 0 {
             return Err(ffmpeg_next::Error::from(referenced));
         }
+
         unsafe {
             let raw = field.as_mut_ptr();
 
@@ -683,8 +702,10 @@ impl Field {
                 if self == Self::Bottom {
                     (*raw).data[plane] = (*raw).data[plane].offset(stride as isize);
                 }
+
                 (*raw).linesize[plane] = stride * 2;
             }
+
             (*raw).height /= 2;
         }
         Ok(field)
@@ -701,6 +722,7 @@ fn yuv_matrix(space: color::Space, width: u32, height: u32) -> c_int {
                 SWS_CS_ITU601
             }
         }
+
         space => AVColorSpace::from(space) as c_int,
     }
 }
@@ -864,6 +886,7 @@ mod tests {
     fn frames_are_found_across_keyframes_in_any_order() {
         let fixture = Fixture::generate("frames_in_any_order");
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::VIDEO_STREAM).unwrap();
+
         for index in [0, 7, 3, 12, 19, 11, 5] {
             let frame = decoder
                 .frame_at(middle_of_frame(fixture::FRAME_RATE, index))
@@ -890,6 +913,7 @@ mod tests {
             .unwrap()
             .cache_capacity(0);
         let forward = 0..fixture::FRAME_COUNT;
+
         for index in forward.clone().chain(forward.rev()) {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
@@ -914,6 +938,7 @@ mod tests {
         assert_eq!(time_base, Rational::new(1, 1000));
 
         let forward = 0..fixture::FRAME_COUNT;
+
         for index in forward.clone().chain(forward.rev()) {
             let frame = decoder.frame_at(rate.frame_to_time(index)).unwrap();
 
@@ -1034,6 +1059,7 @@ mod tests {
             assert_shows(&expected, index);
             assert_shows(&actual, index);
         }
+
         if let Some(accel) = preferred.hw_accel() {
             assert!(PREFERRED_HW_ACCELS.contains(&accel), "{accel:?}");
         }
@@ -1048,6 +1074,7 @@ mod tests {
             .unwrap()
             .cache_capacity(0);
         let forward = 0..fixture::FRAME_COUNT;
+
         for index in forward.clone().chain(forward.rev()) {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
@@ -1086,6 +1113,7 @@ mod tests {
         for (plane, value) in ycbcr.into_iter().enumerate() {
             frame.data_mut(plane).fill(value);
         }
+
         frame.set_color_space(space);
         frame.set_color_range(range);
 
@@ -1440,6 +1468,7 @@ mod tests {
             .unwrap()
             .cache_capacity(0);
         let forward = 0..fixture::FRAME_COUNT;
+
         for index in forward.clone().chain(forward.rev()).chain([7, 2, 16]) {
             let frame = decoder
                 .frame_at(fixture::FRAME_RATE.frame_to_time(index))
@@ -1455,6 +1484,7 @@ mod tests {
     fn a_still_image_shows_at_every_time() {
         let fixture = Fixture::generate_still("still");
         let mut decoder = VideoDecoder::open(fixture.path(), fixture::STILL_STREAM).unwrap();
+
         for time in [Time::ZERO, Time::from_seconds(5), Time::from_seconds(-1)] {
             let frame = decoder.frame_at(time).unwrap();
 
@@ -1520,6 +1550,7 @@ mod tests {
         for (row, line) in frame.data_mut(0).chunks_mut(stride).enumerate() {
             line.fill(if row % 2 == 0 { 200 } else { 40 });
         }
+
         frame.data_mut(1).fill(128);
         frame.data_mut(2).fill(128);
 
@@ -1528,6 +1559,7 @@ mod tests {
         if top_first {
             flags |= AV_FRAME_FLAG_TOP_FIELD_FIRST;
         }
+
         unsafe { (*frame.as_mut_ptr()).flags |= flags as c_int };
         frame
     }
@@ -1563,13 +1595,16 @@ mod tests {
         let mut frame = frame::Video::new(Pixel::YUV420P, 16, 16);
 
         frame.data_mut(0).fill(81);
+
         for (plane, [left, right]) in [(1, [90, 240]), (2, [240, 110])] {
             let stride = frame.stride(plane);
+
             for line in frame.data_mut(plane).chunks_mut(stride) {
                 line[..4].fill(left);
                 line[4..8].fill(right);
             }
         }
+
         frame.set_color_space(color::Space::BT709);
         frame.set_color_range(color::Range::MPEG);
 

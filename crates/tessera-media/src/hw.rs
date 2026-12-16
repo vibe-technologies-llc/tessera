@@ -87,6 +87,7 @@ pub(crate) fn device_reference(accel: HwAccel) -> Option<*mut AVBufferRef> {
 
     let index = match devices.iter().position(|(known, _)| *known == accel) {
         Some(index) => index,
+
         None => {
             devices.push((accel, created_device(accel)));
             devices.len() - 1

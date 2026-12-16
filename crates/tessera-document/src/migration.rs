@@ -18,6 +18,7 @@ pub fn migrate(project: Value, version: u64, steps: &[Migration]) -> Result<Valu
     if version < FIRST_VERSION {
         return Err(FormatError::InvalidVersion(version.into()));
     }
+
     if version > supported {
         return Err(FormatError::NewerVersion { version, supported });
     }

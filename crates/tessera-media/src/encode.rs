@@ -269,6 +269,7 @@ impl Encoder {
             .find_map(
                 |(backend, name)| match open_video(settings, backend, name, global_header) {
                     Ok((encoder, upload)) => Some((encoder, backend, name, upload)),
+
                     Err(error) => {
                         tracing::debug!(encoder = name, %error, "video encoder unavailable");
                         None
@@ -444,8 +445,10 @@ impl Encoder {
             if !self.audio.small_last_frame {
                 rest.resize(self.audio.frame_frames * AudioBuffer::CHANNELS, 0.0);
             }
+
             self.audio.send(&rest, &mut self.output)?;
         }
+
         self.audio
             .encoder
             .send_eof()
@@ -495,6 +498,7 @@ fn open_video(
     video.set_color_range(color::Range::MPEG);
     video.set_color_primaries(color::Primaries::BT709);
     video.set_color_transfer_characteristic(color::TransferCharacteristic::BT709);
+
     if global_header {
         video.set_flags(codec::Flags::GLOBAL_HEADER);
     }
@@ -508,6 +512,7 @@ fn open_video(
             unsafe { (*video.as_mut_ptr()).hw_frames_ctx = av_buffer_ref(frames.0) };
             Some(frames)
         }
+
         None => {
             video.set_format(SOFTWARE_FORMAT);
             None
@@ -538,6 +543,7 @@ fn open_audio(
     audio.set_format(format);
     audio.set_bit_rate(AUDIO_BIT_RATE);
     audio.set_time_base(Rational::new(1, sample_rate.get() as i32));
+
     if global_header {
         audio.set_flags(codec::Flags::GLOBAL_HEADER);
     }
@@ -588,6 +594,7 @@ fn drain(
                     .write_interleaved(output)
                     .map_err(|source| Error::Mux { source })?;
             }
+
             Err(ffmpeg_next::Error::Eof) => return Ok(()),
             Err(error) if crate::decode::is_again(&error) => return Ok(()),
             Err(source) => return Err(Error::Encode { source }),
@@ -697,6 +704,7 @@ impl HwFrames {
         let frames = unsafe { av_hwframe_ctx_alloc(device) };
 
         unsafe { av_buffer_unref(&mut device) };
+
         if frames.is_null() {
             return Err(Error::HardwareDevice { accel });
         }
@@ -736,6 +744,7 @@ impl HwFrames {
         if transferred < 0 {
             return Err(ffmpeg_next::Error::from(transferred));
         }
+
         tag_bt709(&mut hardware);
         Ok(hardware)
     }
@@ -751,6 +760,7 @@ impl AudioTrack {
         let mut block = frame::Audio::new(self.format, frames, ChannelLayout::STEREO);
 
         block.set_rate(self.time_base.denominator() as u32);
+
         if self.format.is_planar() {
             for channel in 0..AudioBuffer::CHANNELS {
                 let (slots, _) = block
@@ -760,16 +770,19 @@ impl AudioTrack {
                     .iter()
                     .skip(channel)
                     .step_by(AudioBuffer::CHANNELS);
+
                 for (slot, sample) in slots.iter_mut().zip(samples) {
                     *slot = sample.to_ne_bytes();
                 }
             }
         } else {
             let (slots, _) = block.data_mut(0).as_chunks_mut::<{ size_of::<f32>() }>();
+
             for (slot, sample) in slots.iter_mut().zip(interleaved) {
                 *slot = sample.to_ne_bytes();
             }
         }
+
         block.set_pts(Some(self.next_pts));
         self.next_pts += frames as i64;
         self.encoder
@@ -808,6 +821,7 @@ mod tests {
 
     fn encode_grey(encoder: &mut Encoder, sample_rate: u32) {
         let per_frame = sample_rate as usize / 25 * AudioBuffer::CHANNELS;
+
         for _ in 0..FRAMES {
             encoder.push_video(&solid(MID_GREY)).unwrap();
             encoder.push_audio(&vec![0.25; per_frame]).unwrap();
@@ -822,10 +836,12 @@ mod tests {
         let output = Fixture::reserve(name, settings.container.extension());
         match Encoder::create(output.path(), settings, backends) {
             Ok(encoder) => Some((output, encoder)),
+
             Err(error @ Error::NoVideoEncoder { .. }) => {
                 eprintln!("skipping {name}: {error}");
                 None
             }
+
             Err(error) => panic!("{name}: {error}"),
         }
     }
@@ -852,6 +868,7 @@ mod tests {
 
         let frame = decoder.frame_at(tessera_timeline::Time::ZERO).unwrap();
         let centre = ((HEIGHT / 2 * WIDTH + WIDTH / 2) * 4) as usize;
+
         for (channel, &expected) in frame.bgra[centre..centre + 3].iter().zip(&MID_GREY) {
             assert!(
                 channel.abs_diff(expected) <= 3,

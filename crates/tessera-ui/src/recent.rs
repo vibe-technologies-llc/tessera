@@ -31,6 +31,7 @@ impl RecentProjects {
         let paths = match fs::read_to_string(&file) {
             Ok(text) => parse(&text),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+
             Err(error) => {
                 tracing::warn!(file = %file.display(), %error, "cannot read the recent projects");
                 Vec::new()
@@ -50,6 +51,7 @@ impl RecentProjects {
         if path.to_str().is_none() {
             return;
         }
+
         self.paths.retain(|known| *known != path);
         self.paths.insert(0, path);
         self.paths.truncate(MAX_RECENT_PROJECTS);
@@ -82,6 +84,7 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut RecentProjects)) {
     let before = recent.paths.clone();
 
     change(recent);
+
     if recent.paths == before {
         return;
     }

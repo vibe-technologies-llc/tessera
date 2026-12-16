@@ -64,25 +64,30 @@ impl TextField {
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
             return;
         }
+
         match keystroke.key.as_str() {
             "enter" => cx.emit(TextFieldEvent::Submitted(self.value.clone())),
             "escape" => cx.emit(TextFieldEvent::Cancelled),
+
             "backspace" => {
                 if self.value.pop().is_some() {
                     cx.emit(TextFieldEvent::Changed(self.value.clone()));
                 }
             }
+
             _ => {
                 let typed = keystroke
                     .key_char
                     .as_deref()
                     .filter(|typed| !typed.chars().any(char::is_control));
+
                 if let Some(typed) = typed {
                     self.value.push_str(typed);
                     cx.emit(TextFieldEvent::Changed(self.value.clone()));
                 }
             }
         }
+
         cx.notify();
         cx.stop_propagation();
     }

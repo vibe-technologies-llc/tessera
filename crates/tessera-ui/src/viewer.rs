@@ -118,6 +118,7 @@ impl CompositorSlot {
                     tracing::info!(%adapter, "viewer compositor ready");
                     Self::Ready(Box::new(compositor))
                 }
+
                 Err(error) => {
                     tracing::warn!(%error, "no compositor, the viewer shows only the top video layer");
                     Self::Unavailable
@@ -200,6 +201,7 @@ fn render_guarded<R>(
 ) -> (R, Rendering) {
     match panic::catch_unwind(AssertUnwindSafe(|| render(&mut renderer))) {
         Ok(rendering) => (renderer, rendering),
+
         Err(_) => {
             tracing::error!("the viewer renderer panicked, starting a new one");
 
@@ -292,6 +294,7 @@ impl Viewer {
             f32::from(size.width) * scale,
             f32::from(size.height) * scale,
         );
+
         if self.view != Some(view) {
             self.view = Some(view);
             self.refresh(cx);
@@ -309,6 +312,7 @@ impl Viewer {
         if stale {
             self.show(None, Picture::Black, cx);
         }
+
         if let Some(pending) = self.pending.take()
             && pending
                 .target
@@ -406,6 +410,7 @@ impl Viewer {
 
             this.update(cx, |viewer, cx| {
                 viewer.idle_renderer = Some(renderer);
+
                 if rendering.decoded_anew {
                     viewer.latency = smoothed_latency(viewer.latency, elapsed);
                 }
@@ -420,6 +425,7 @@ impl Viewer {
 
                     viewer.settle(Rendered { target, picture }, cx);
                 }
+
                 viewer.render_wanted(cx);
             })
             .ok();
@@ -442,6 +448,7 @@ impl Viewer {
                 self.pending = None;
                 self.show(rendered.target.request, rendered.picture, cx);
             }
+
             Fate::Hold => self.pending = Some(rendered),
             Fate::Drop => {}
         }
@@ -451,6 +458,7 @@ impl Viewer {
         if let Picture::Frame(replaced) = mem::replace(&mut self.picture, picture) {
             self.release(replaced, cx);
         }
+
         self.shown = shown;
         cx.notify();
     }
@@ -460,6 +468,7 @@ impl Viewer {
 
         cx.defer(move |cx| {
             let released = window.update(cx, |_, window, _| window.drop_image(image));
+
             if let Ok(Err(error)) = released {
                 tracing::warn!(%error, "failed to release a viewer frame");
             }
@@ -714,6 +723,7 @@ fn decode_layers(
 
     for (layer, outcome) in layers.iter().zip(outcomes) {
         decoded.decoded_anew |= outcome.decoded_anew;
+
         if let Some(decoder) = outcome.decoder {
             decoders.insert(layer.decoder.clone(), decoder);
         }
@@ -721,9 +731,11 @@ fn decode_layers(
         let path = layer.decoder.path.display();
         match outcome.frame {
             Ok(frame) => decoded.frames.push((frame, layer.look.placement())),
+
             Err(failure) => {
                 let reason = match failure {
                     LayerFailure::Remembered(reason) => reason,
+
                     LayerFailure::Open(error) => {
                         tracing::warn!(%path, %error, "viewer cannot open the media");
 
@@ -732,6 +744,7 @@ fn decode_layers(
                         failed.insert(layer.decoder.clone(), reason.clone());
                         reason
                     }
+
                     LayerFailure::Frame(error) => {
                         tracing::warn!(%path, %error, "viewer decode failed");
                         error.to_string().into()
@@ -757,7 +770,9 @@ fn decode_layer(
                 decoded_anew: false,
             };
         }
+
         Ok(Some(decoder)) => decoder,
+
         Ok(None) => {
             let DecoderKey {
                 path,
@@ -777,6 +792,7 @@ fn decode_layer(
                     );
                     opened
                 }
+
                 Err(error) => {
                     return LayerDecode {
                         decoder: None,
@@ -820,6 +836,7 @@ fn assemble_image(
         Some(compositor) if !fills_the_sequence(&frames, bounds) => {
             match composite_frames(compositor, bounds, &frames) {
                 Ok(composited) => Some(composited),
+
                 Err(error) => {
                     tracing::warn!(%error, "viewer compositing failed, showing the top layer as decoded");
                     compositing_failed = true;
@@ -827,6 +844,7 @@ fn assemble_image(
                 }
             }
         }
+
         _ => None,
     };
     let image = match composited {

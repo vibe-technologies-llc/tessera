@@ -28,6 +28,7 @@ impl TimelinePlayback {
                 if let Some(project) = updated {
                     mixer.set_project(project);
                 }
+
                 mixer.render(start + first, block);
             }
         })?;
@@ -46,6 +47,7 @@ impl TimelinePlayback {
         if sounds_the_same(&self.sounding, &project) {
             return;
         }
+
         self.sounding = project.clone();
         *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(project);
         self.output.flush();

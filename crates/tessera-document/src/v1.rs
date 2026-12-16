@@ -426,12 +426,14 @@ impl TryFrom<Project> for model::Project {
             if rebuilt.asset(asset.id).is_some() {
                 return Err(ValidationError::DuplicateAsset(asset.id));
             }
+
             if !rebuilt.next_ids.has_issued_asset(asset.id) {
                 return Err(ValidationError::UnissuedAsset {
                     asset: asset.id,
                     next: rebuilt.next_ids.asset,
                 });
             }
+
             std::sync::Arc::make_mut(&mut rebuilt.assets).push(asset);
         }
 
@@ -443,6 +445,7 @@ impl TryFrom<Project> for model::Project {
             if let Some(repeated) = track.clips().iter().find(|clip| !clip_ids.insert(clip.id)) {
                 return Err(ValidationError::DuplicateClip(repeated.id));
             }
+
             if let Some(unissued) = track
                 .clips()
                 .iter()
@@ -453,8 +456,10 @@ impl TryFrom<Project> for model::Project {
                     next: rebuilt.next_ids.clip,
                 });
             }
+
             rebuilt.timeline.tracks.push(track);
         }
+
         check_links(&rebuilt)?;
 
         let mut marker_ids = HashSet::new();
@@ -465,24 +470,28 @@ impl TryFrom<Project> for model::Project {
             if !marker_ids.insert(id) {
                 return Err(ValidationError::DuplicateMarker(id));
             }
+
             if !rebuilt.next_ids.has_issued_marker(id) {
                 return Err(ValidationError::UnissuedMarker {
                     marker: id,
                     next: rebuilt.next_ids.marker,
                 });
             }
+
             if marker.time_flicks < 0 {
                 return Err(ValidationError::NegativeMarker {
                     marker: id,
                     flicks: marker.time_flicks,
                 });
             }
+
             rebuilt.markers.push(model::Marker {
                 id,
                 time: Time::from_flicks(marker.time_flicks),
                 name: marker.name,
             });
         }
+
         rebuilt
             .markers
             .sort_by_key(|marker| (marker.time, marker.id));
@@ -499,6 +508,7 @@ impl TryFrom<Project> for model::Project {
         if !in_out_valid {
             return Err(ValidationError::InOutPoints);
         }
+
         for kind in [model::TrackKind::Video, model::TrackKind::Audio] {
             if !rebuilt
                 .timeline
@@ -531,9 +541,11 @@ fn check_links(project: &model::Project) -> Result<(), ValidationError> {
                     next: project.next_ids.link,
                 });
             }
+
             groups.entry(link).or_default().push((track, clip));
         }
     }
+
     for (link, members) in groups {
         let [(first_track, first), rest @ ..] = members.as_slice() else {
             continue;
@@ -544,6 +556,7 @@ fn check_links(project: &model::Project) -> Result<(), ValidationError> {
         }
 
         let mut tracks = HashSet::from([*first_track]);
+
         for (track, member) in rest {
             if !tracks.insert(*track) {
                 return Err(ValidationError::LinkedOnOneTrack {
@@ -555,6 +568,7 @@ fn check_links(project: &model::Project) -> Result<(), ValidationError> {
             let in_step = member.asset == first.asset
                 && member.start == first.start
                 && member.source == first.source;
+
             if !in_step {
                 return Err(ValidationError::LinkOutOfStep(link));
             }
@@ -707,6 +721,7 @@ impl Stream {
                     start: Time::from_flicks(start_flicks),
                 })
             }
+
             Self::Audio {
                 index,
                 codec,
@@ -747,6 +762,7 @@ impl Track {
             Gain::from_tenths(self.volume_tenths_db).ok_or(ValidationError::TrackVolume {
                 tenths: self.volume_tenths_db,
             })?;
+
         for clip in self.clips {
             let clip = clip.rebuilt(project, track.kind)?;
 
@@ -812,6 +828,7 @@ impl Clip {
                 kind,
             });
         }
+
         if let Some(stream) = clip
             .audio_stream
             .filter(|&stream| asset.info.audio_stream(stream).is_none())
@@ -821,7 +838,9 @@ impl Clip {
                 stream,
             });
         }
+
         clip.check()?;
+
         if asset
             .info
             .duration

@@ -38,6 +38,7 @@ pub fn probe(path: impl AsRef<Path>) -> Result<MediaInfo, Error> {
         .filter(|stream| !stream.disposition().contains(Disposition::ATTACHED_PIC))
         .filter_map(|stream| match describe(&input, &stream) {
             Ok(described) => described,
+
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, "skipping a stream that cannot be decoded");
                 None
@@ -83,6 +84,7 @@ fn describe(
                 })
             })
         }
+
         media::Type::Audio => {
             let audio = decoder
                 .audio()
@@ -96,6 +98,7 @@ fn describe(
                 })
             })
         }
+
         _ => None,
     };
     Ok(described)
@@ -139,6 +142,7 @@ pub(crate) fn rotation(stream: &format::stream::Stream) -> Rotation {
                 Rotation::Upright
             }
         }
+
         _ => Rotation::Upright,
     }
 }
@@ -210,6 +214,7 @@ mod tests {
         if !made.is_ok_and(|status| status.success()) {
             return;
         }
+
         crate::init().unwrap();
 
         let info = probe(&path).unwrap();
@@ -251,6 +256,7 @@ mod tests {
             std::fs::remove_file(&plain).ok();
             return;
         }
+
         crate::init().unwrap();
 
         let info = probe(&rotated).unwrap();

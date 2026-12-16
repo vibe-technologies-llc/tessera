@@ -143,6 +143,7 @@ impl Drop for Output {
         self.shared.lock().stopping = true;
         self.shared.wake.notify_all();
         self.quit.send(()).ok();
+
         if let Some(stream_thread) = self.stream_thread.take() {
             stream_thread.join().ok();
         }
@@ -161,6 +162,7 @@ impl Shared {
             state.queue.truncate(kept_samples);
             state.generation += 1;
         }
+
         self.wake.notify_all();
     }
 }
@@ -204,6 +206,7 @@ fn feed(shared: &Shared, sample_rate: NonZeroU32, source: &mut impl FnMut(i64, &
                     .wait(state)
                     .unwrap_or_else(PoisonError::into_inner);
             }
+
             if state.stopping {
                 return;
             }
@@ -213,6 +216,7 @@ fn feed(shared: &Shared, sample_rate: NonZeroU32, source: &mut impl FnMut(i64, &
         source(first, &mut block);
 
         let mut state = shared.lock();
+
         if state.generation == generation {
             state.queue.extend(&block);
         }
@@ -314,6 +318,7 @@ fn process(stream: &Stream, shared: &Shared, sample_rate: NonZeroU32) {
 
         state.clock.advance(taken, device_delay, Instant::now());
     }
+
     shared.wake.notify_all();
 
     let chunk = data.chunk_mut();
@@ -327,6 +332,7 @@ fn device_delay_frames(time: &pw::stream::Time, sample_rate: NonZeroU32) -> i64 
     let rate = time.rate();
     let graph_delay = match rate.denom {
         0 => 0,
+
         denom => {
             i128::from(time.delay()) * i128::from(rate.num) * i128::from(sample_rate.get())
                 / i128::from(denom)
@@ -406,10 +412,12 @@ mod tests {
         loop {
             {
                 let state = shared.lock();
+
                 if state.queue.len() > beyond_frames * CHANNELS {
                     return state.queue.iter().copied().step_by(CHANNELS).collect();
                 }
             }
+
             thread::yield_now();
         }
     }
@@ -428,12 +436,14 @@ mod tests {
         assert_eq!(firsts, [0]);
 
         wait_for_queue(&shared, BLOCK_FRAMES - 1);
+
         {
             let mut state = shared.lock();
 
             state.queue.drain(..100 * CHANNELS);
             state.clock.advance(100, 0, Instant::now());
         }
+
         shared.flush(10 * CHANNELS);
 
         let queue = wait_for_queue(&shared, 10);
@@ -456,6 +466,7 @@ mod tests {
             move |first, block| {
                 calls += 1;
                 frame_numbers(first + 1_000 * calls, block);
+
                 if calls == 1 {
                     shared.flush(0);
                 }

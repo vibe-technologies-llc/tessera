@@ -202,10 +202,12 @@ fn quit(_: &Quit, cx: &mut App) {
             }) else {
                 continue;
             };
+
             if !confirming.await {
                 return;
             }
         }
+
         cx.update(|cx| cx.quit());
     })
     .detach();

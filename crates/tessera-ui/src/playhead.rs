@@ -129,6 +129,7 @@ impl PlaybackClock {
         }
         match TimelinePlayback::start(project.clone(), from) {
             Ok(audio) => Self::Audio(Box::new(WatchedAudio::new(audio, Instant::now()))),
+
             Err(error) => {
                 tracing::warn!(%error, "no audio output, playback follows the wall clock");
                 Self::wall()
@@ -141,6 +142,7 @@ impl PlaybackClock {
             Self::Wall { started, offset } => *offset + Time::from_duration(started.elapsed()),
             Self::Audio(audio) => match audio.poll(Instant::now()) {
                 Ok(elapsed) => elapsed,
+
                 Err(position) => {
                     tracing::warn!("the audio clock stopped, playback follows the wall clock");
                     *self = Self::Wall {
@@ -238,6 +240,7 @@ impl Playhead {
 
     fn move_to(&mut self, time: Time, cx: &mut Context<Self>) {
         let time = time.max(Time::ZERO);
+
         if time != self.time {
             self.time = time;
             cx.notify();
@@ -309,6 +312,7 @@ impl Playhead {
                 self.move_to(time, cx);
                 true
             }
+
             Advance::StopAt(time) => {
                 self.pause(cx);
                 self.move_to(time, cx);

@@ -148,6 +148,7 @@ impl History {
             if self.undo.len() == HISTORY_DEPTH {
                 self.undo.pop_front();
             }
+
             self.undo.push_back(Entry {
                 command,
                 project: before,
@@ -434,6 +435,7 @@ mod tests {
         for _ in 0..HISTORY_DEPTH + 2 {
             add_track(&mut history, &mut project);
         }
+
         while history.undo(&mut project).is_some() {}
 
         assert_eq!(track_count(&project), 4);

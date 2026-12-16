@@ -138,7 +138,9 @@ impl AudioDecoder {
         if self.needs_seek(first) {
             self.seek(first)?;
         }
+
         self.decoded.discard_before(first);
+
         while self.decoded.end().is_none_or(|decoded| decoded < end) && self.decode_more()? {
             self.decoded.discard_before(first);
         }
@@ -162,6 +164,7 @@ impl AudioDecoder {
         if target < position {
             return true;
         }
+
         if self.drained {
             return false;
         }
@@ -200,13 +203,16 @@ impl AudioDecoder {
                     self.resample(&frame)?;
                     return Ok(true);
                 }
+
                 Err(ffmpeg_next::Error::Eof) => return self.flush_resampler(),
                 Err(source) if !is_again(&source) => return Err(Error::Decode { source }),
                 Err(_) => {}
             }
+
             if self.drained {
                 return self.flush_resampler();
             }
+
             self.feed()?;
         }
     }
@@ -221,6 +227,7 @@ impl AudioDecoder {
         {
             self.flush_resampler()?;
         }
+
         match frame.timestamp() {
             Some(pts) => self.place(self.sample_index(pts))?,
             None => self.decoded.anchor(self.position.unwrap_or(0)),
@@ -247,6 +254,7 @@ impl AudioDecoder {
         if drift.abs() <= JUMP_TOLERANCE.to_samples(self.sample_rate) {
             return Ok(());
         }
+
         self.flush_resampler()?;
         self.decoded.restart_at(index);
         Ok(())
@@ -267,6 +275,7 @@ impl AudioDecoder {
                 Ok(()) | Err(ffmpeg_next::Error::InvalidData) => Ok(()),
                 Err(source) => Err(Error::Decode { source }),
             },
+
             Ok(None) => {
                 self.decoder
                     .send_eof()
@@ -274,6 +283,7 @@ impl AudioDecoder {
                 self.drained = true;
                 Ok(())
             }
+
             Err(source) => Err(Error::Decode { source }),
         }
     }
@@ -281,6 +291,7 @@ impl AudioDecoder {
 
 fn specify_channel_layout(frame: &mut frame::Audio) {
     let layout = frame.channel_layout();
+
     if layout.is_empty() {
         frame.set_channel_layout(ChannelLayout::default(layout.channels()));
     }
@@ -354,9 +365,11 @@ impl Resampler {
             self.context
                 .flush(&mut output)
                 .map_err(|source| Error::Resample { source })?;
+
             if output.samples() == 0 {
                 return Ok(());
             }
+
             decoded.push(self.channels, output.plane(0));
         }
     }
@@ -390,8 +403,10 @@ impl DecodedSamples {
                 last.truncate_to(index);
                 break;
             }
+
             self.runs.pop_back();
         }
+
         self.runs.push_back(Run::starting_at(index));
     }
 
@@ -411,6 +426,7 @@ impl DecodedSamples {
         while self.runs.len() > 1 && self.runs.front().is_some_and(|run| run.end() <= index) {
             self.runs.pop_front();
         }
+
         if let Some(first) = self.runs.front_mut() {
             first.discard_before(index);
         }
@@ -466,6 +482,7 @@ impl Run {
         }
 
         let decoded = self.interleaved.range(skipped * AudioBuffer::CHANNELS..);
+
         for (slot, &sample) in output.iter_mut().zip(decoded) {
             *slot = sample;
         }
@@ -518,6 +535,7 @@ mod tests {
         let fixture = Fixture::generate("audio_any_order");
         let mut decoder =
             AudioDecoder::open(fixture.path(), fixture::AUDIO_STREAM, OUTPUT_RATE).unwrap();
+
         for index in [0, 7, 3, 12, 19, 11, 5, 6, 18] {
             let block = decoder
                 .samples(block_inside_frame(index, OUTPUT_RATE), BLOCK)
@@ -530,6 +548,7 @@ mod tests {
     #[test]
     fn output_is_stereo_at_the_requested_rate() {
         let fixture = Fixture::generate("audio_rates");
+
         for rate in [22_050, 44_100, 48_000, 96_000].map(|rate| NonZeroU32::new(rate).unwrap()) {
             let mut decoder =
                 AudioDecoder::open(fixture.path(), fixture::AUDIO_STREAM, rate).unwrap();
@@ -602,6 +621,7 @@ mod tests {
         let mut decoder =
             AudioDecoder::open(fixture.path(), fixture::AUDIO_STREAM, OUTPUT_RATE).unwrap();
         let before_boundary = 32;
+
         for index in [12, 4, 17, 1, 9] {
             let boundary = fixture::audio_frame_start(index, OUTPUT_RATE);
             let block = decoder
@@ -611,6 +631,7 @@ mod tests {
                 )
                 .unwrap();
             let midpoint = (fixture::audio_level(index - 1) + fixture::audio_level(index)) / 2.0;
+
             for channel in 0..AudioBuffer::CHANNELS {
                 let crossing = block
                     .samples
@@ -752,9 +773,11 @@ mod tests {
         let at = |index| block_inside_frame(index, OUTPUT_RATE);
 
         assert_level(block_at(&whole, at(9)), fixture::audio_level(9));
+
         for silent in 10..13 {
             assert_silent(block_at(&whole, at(silent)));
         }
+
         for index in 10..fixture::FRAME_COUNT {
             assert_level(
                 block_at(&whole, at(index + gap.frames)),
@@ -853,6 +876,7 @@ mod tests {
         let fixture = Fixture::generate_audio_only("audio_only");
         let mut decoder =
             AudioDecoder::open(fixture.path(), fixture::AUDIO_ONLY_STREAM, OUTPUT_RATE).unwrap();
+
         for index in [3, 15, 0] {
             let block = decoder
                 .samples(block_inside_frame(index, OUTPUT_RATE), BLOCK)

@@ -55,6 +55,7 @@ impl Mixer {
         let rate_changed = project.settings.sample_rate != self.sample_rate();
 
         self.project = project;
+
         if rate_changed {
             self.decoders.clear();
         }
@@ -101,6 +102,7 @@ impl Mixer {
                 Some(decoder) => decoder,
                 None => match AudioDecoder::open(path, span.stream, sample_rate) {
                     Ok(opened) => self.decoders.entry(key.clone()).or_insert(opened),
+
                     Err(error) => {
                         tracing::warn!(path = %path.display(), %error, "audio clip cannot be played");
                         self.failed.insert(key.source);
@@ -111,10 +113,12 @@ impl Mixer {
             match decoder.samples_from(span.source_sample, span.frames.len()) {
                 Ok(buffer) => {
                     let mixed = &mut out[span.frames.start * CHANNELS..span.frames.end * CHANNELS];
+
                     for (mixed, sample) in mixed.iter_mut().zip(&buffer.samples) {
                         *mixed += sample * span.amplitude;
                     }
                 }
+
                 Err(error) => {
                     tracing::warn!(path = %path.display(), %error, "audio clip stopped playing");
                     self.decoders.remove(&key);
@@ -122,6 +126,7 @@ impl Mixer {
                 }
             }
         }
+
         for sample in out.iter_mut() {
             *sample = limited(*sample);
         }
@@ -473,6 +478,7 @@ mod tests {
         for sample in [0.0, 0.5, -0.5, LIMITER_KNEE, -LIMITER_KNEE] {
             assert_eq!(limited(sample), sample);
         }
+
         for sample in [0.95, 1.0, 1.7, 40.0, f32::MAX] {
             let limited_up = limited(sample);
 
